@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SpaceExpander — A Generation Ship Strategy Game</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<canvas id="map"></canvas>
+
+<div id="top-bar">
+  <div id="brand">
+    <span id="game-title">SPACE<b>EXPANDER</b></span>
+    <span id="brand-sub">Deep Space Directorate</span>
+  </div>
+  <div id="clock-block" title="Mission clock">
+    <span id="date-display">2075</span>
+    <div id="speed-controls"></div>
+  </div>
+  <button id="btn-research" title="Research Archive — T"></button>
+  <div id="res-display"></div>
+  <div id="menu-btns">
+    <button id="btn-save" title="Save now (also autosaves)">💾<span class="mb-txt"> Save</span></button>
+    <button id="btn-export" title="Download save as a file">📤<span class="mb-txt"> Export</span></button>
+    <button id="btn-import" title="Load a save file">📥<span class="mb-txt"> Import</span></button>
+    <button id="btn-new" title="Start over">✨<span class="mb-txt"> New</span></button>
+    <input type="file" id="import-file" accept=".json" style="display:none">
+  </div>
+</div>
+
+<div id="selection-panel"></div>
+
+<div id="right-panel">
+  <div id="tab-bar">
+    <button data-tab="fleet" class="active">🚀 Fleet</button>
+    <button data-tab="colonies">🪐 Colonies</button>
+    <button data-tab="chronicle">📊 Chronicle</button>
+    <button data-tab="log">📜 Log</button>
+  </div>
+  <div id="tab-content"></div>
+</div>
+
+<div id="tech-screen"></div>
+
+<div id="toast-root"></div>
+<div id="modal-root"></div>
+
+<script src="js/util.js"></script>
+<script src="js/data.js"></script>
+<script src="js/demography.js"></script>
+<script src="js/galaxy.js"></script>
+<script src="js/tech.js"></script>
+<script src="js/sol.js"></script>
+<script src="js/works.js"></script>
+<script src="js/comms.js"></script>
+<script src="js/decisions.js"></script>
+<script src="js/history.js"></script>
+<script src="js/directives.js"></script>
+<script src="js/ship.js"></script>
+<script src="js/colony.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/render.js"></script>
+<script src="js/save.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
