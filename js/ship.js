@@ -62,6 +62,25 @@
     for (const [x, y] of cells) { if (x + 1 > w) w = x + 1; if (y + 1 > h) h = y + 1; }
     return { w, h };
   };
+  // What a module DOES, in one line, rendered from its fx and nowhere else.
+  // The designer palette and the Research Archive both read this, so a part's
+  // description can never disagree with itself in two panels. Adding an fx key
+  // to a module means adding a line here (CLAUDE.md, "New ship part").
+  SE.modFxLabel = function (m) {
+    const f = m.fx || {}, out = [];
+    if (f.capacity) out.push(`👥 ${SE.fmtNum(f.capacity)} @ 🛋️${f.comfort}`);
+    else if (f.comfort) out.push(`🛋️ +${f.comfort}`);
+    if (f.cargo) out.push(`📦 ${SE.fmtNum(f.cargo)}`);
+    if (f.hullHp) out.push(`🛡️ +${f.hullHp} hull`);
+    if (f.shipConsumption) out.push(`♻️ −${Math.round((1 - f.shipConsumption) * 100)}% use`);
+    if (f.eventGuard) out.push(`⚠️ −${Math.round(f.eventGuard * 100)}% mishaps`);
+    if (f.speedBoost) out.push(`⚡ +${Math.round(f.speedBoost * 100)}% speed`);
+    if (f.repair) out.push(`🔧 ${f.repair} hull/yr`);
+    if (f.researchPerYr) out.push(`🔬 +${f.researchPerYr}/yr`);
+    if (f.survey) out.push('🛰️ surveys on arrival');
+    return out.join(' · ');
+  };
+
   // Rotations that produce distinct footprints (squares list only rot 0).
   SE.moduleRots = function (m) {
     if (m._rots) return m._rots;
@@ -269,7 +288,13 @@
     const cls = capacity > 0 ? 'colony' : survey ? 'probe' : 'freighter';
     const label = cls === 'colony' ? (capacity >= 1000 ? 'Generation Ship' : 'Pioneer Ship')
       : cls === 'probe' ? 'Survey Probe' : 'Freighter';
-    const comfort = capacity > 0 ? comfortWeighted / capacity + comfortBonus : 0;
+    // Tech-side ship fx (js/tech.js). These STACK across side techs and are
+    // capped at BALANCE.ship.techSpeedMax / techComfortMax, so a fully
+    // committed Propulsion or Habitation game shifts the crossing without
+    // rewriting it. Neutral (×1 / +0) with nothing researched.
+    const techSpeed = SE.techShipSpeedMult(state);
+    const techComfort = capacity > 0 ? SE.techComfortBonus(state) : 0;
+    const comfort = capacity > 0 ? comfortWeighted / capacity + comfortBonus + techComfort : 0;
     const boost = Math.min(speedBoost, BS().speedBoostMax);
 
     costMat += (hull ? hull.costMat : 0) + (drive ? drive.costMat : 0);
@@ -282,10 +307,10 @@
       modules: Object.assign({}, design.modules),
       layout: layout ? layout.map(p => Object.assign({}, p)) : null,
       cells: hull ? SE.hullGrid(hull).count : 0, cellsUsed,
-      speedC: hull && drive ? drive.speedC * hull.speedMult * (1 + boost) : 0,
-      speedBoost: boost,
+      speedC: hull && drive ? drive.speedC * hull.speedMult * (1 + boost) * techSpeed : 0,
+      speedBoost: boost, techSpeed, techComfort,
       capacity, comfort, cargoMax,
-      hull: (hull ? hull.hullHp : 0) + hullHp,
+      hull: ((hull ? hull.hullHp : 0) + hullHp) * (state.effects.hullIntegrity || 1),
       consumptionMult, eventGuard: SE.clamp(eventGuard, 0, 0.5), survey,
       repairPerYr, researchPerYr,
       costMat,
@@ -636,6 +661,21 @@
   SE.handleArrival = function (state, ship, idx) {
     const dest = state.stars[ship.destId];
 
+    // A completed crossing is the one experiment no laboratory reproduces:
+    // a drive that ran for decades, a hull that took what the medium does to
+    // a hull. Paid per light-year ACTUALLY FLOWN, on the outbound leg only
+    // (js/tech.js SE.fieldRates documents the running term; this is the
+    // one-off). Freighters on a route pay it again every run — traffic
+    // teaches, which is why a supply line is worth more than its cargo.
+    if (!ship.returning) {
+      const K = SE.BALANCE.knowledge;
+      const flownLy = SE.dist({ x: ship.fromX, y: ship.fromY }, dest) / SE.CONST.LY_SCALE;
+      SE.grantField(state, 'voyage', flownLy * K.voyage.perLyCrossed);
+      if (flownLy >= SE.BALANCE.discoveries.crossingMinLy) {
+        SE.rollDiscovery(state, 'crossing', { star: dest, src: ship, where: ship.name, ly: flownLy });
+      }
+    }
+
     if (ship.returning) {
       // freighter home at Earth: reload if on route
       if (ship.routeId) {
@@ -661,6 +701,10 @@
         SE.log(state, 'good', `🛰️ ${ship.name} surveyed ${dest.name}: ${wt.label}, habitability ${SE.fmtPct(dest.hab)}, resources ×${dest.res.toFixed(1)}.`
           + (charted ? ` Its deep field puts ${charted} further system${charted > 1 ? 's' : ''} on the chart.` : ''));
         SE.notify(state, `${dest.name} surveyed: ${SE.fmtPct(dest.hab)} habitable`, dest.hab > 0.4 ? 'good' : 'info');
+        // The survey itself is evidence, and sometimes it is more than that
+        // (js/discoveries.js). Both are why probing is still the game.
+        SE.grantField(state, 'survey', SE.BALANCE.knowledge.survey.onSurvey);
+        SE.rollDiscovery(state, 'survey', { star: dest, src: dest, where: dest.name });
       }
       state.ships.splice(idx, 1);
       return;
@@ -711,6 +755,10 @@
       SE.updateStarKnowledge(state, true); // a settled system observes for us
       SE.logFrom(state, dest, 'milestone', `🏁 LANDFALL — ${ship.name} founded ${colony.name} at ${dest.name} with ${SE.fmtNum(survivors)} souls, ${SE.fmtDur(state.year - ship.departYear)} after leaving Earth.`,
         { msg: `Landfall! ${colony.name} founded at ${dest.name}`, kind: 'milestone' });
+      // Standing on a world for the first time is the single richest piece
+      // of evidence the programme ever gets (js/tech.js, js/discoveries.js).
+      SE.grantField(state, 'settle', SE.BALANCE.knowledge.settle.onLandfall);
+      SE.rollDiscovery(state, 'landfall', { star: dest, src: dest, where: colony.name });
     }
   };
 

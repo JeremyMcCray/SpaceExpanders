@@ -23,7 +23,9 @@ emerge from interacting systems rather than scripted timers.
    node tools/headless.js colony     # one report (earth|ships|colony|voyage|
                                      #   speed|decisions|directives|focus|
                                      #   projects|demography|survey|
-                                     #   autodirectives|sol|stations|comms)
+                                     #   autodirectives|sol|stations|comms|
+                                     #   archive|programmes|
+                                     #   tech)
    node tools/headless.js --seed 99  # different RNG seed
    ```
    Reports share ONE seeded RNG stream, so a new scenario inserted mid-file
@@ -52,11 +54,18 @@ order into a single `window.SE` namespace:
 ```
 util.js        helpers, seeded RNG, formatting          (no deps)
 data.js        SE.BALANCE ← ALL tuning · stars · SHIP PARTS (hulls/drives/
-               modules) · tech DAG · SOL SITES · events · SE.CONST
+               modules) · tech DAG · FIELDS · DOCTRINES · DISCOVERIES ·
+               SOL SITES · events · SE.CONST
 demography.js  cohort population model (SE.demo.*)      ← the heart of the sim
 galaxy.js      procedural galaxy from seed + THE FOG OF WAR (star knowledge,
                observatories, spectral-class priors)
-tech.js        research state, effect aggregation, part availability
+tech.js        THE RESEARCH ARCHIVE — the tech DAG, fx aggregation (MAX/MIN/
+               SUM/MULT), FIELD DATA (evidence you can only get by doing
+               things), DOCTRINES (permanent forks), hidden techs, part
+               availability
+discoveries.js what the galaxy teaches you by accident: findings rolled at
+               surveys, landfalls and long crossings, and the ONLY door to
+               the hidden techs
 sol.js         SOL SYSTEM DEVELOPMENT — the sites (Luna/Mars/Belt/…), their
                stages, Sol's construction output, site events
 works.js       THE DEEP SPACE WORKS — megaprojects at OTHER STARS: anchors,
@@ -150,7 +159,7 @@ ids, one entry per stage in the same order), 3–4 stages each:
 | 🌑 Mercury | energy (output ×) | Lunar Mass Drivers |
 | 🪐 Jovian System | supplies · research | Fusion Torch Drives |
 | 💍 Saturnian Reach | materials · supplies | Magnetoplasma Sails |
-| ❄️ Kuiper Frontier | research · **survey horizon** | Laser Relay Chains |
+| ❄️ Kuiper Frontier | research · **survey horizon** | Long-Baseline Interferometry |
 | ☀️ Dyson Swarm | energy (late, huge) | Dyson Swarm Seeds + Mercury II |
 
 A stage costs **materials at commission** (Earth ships the hardware) and then
@@ -256,12 +265,12 @@ same ids, one entry per stage in the same order), 3 stages each:
 
 | Station | Lean | First stage needs |
 |---|---|---|
-| 🔭 Watchtower | **survey horizon** — the only way to chart the far map | Laser Relay Chains |
+| 🔭 Watchtower | **survey horizon** — the only way to chart the far map | Long-Baseline Interferometry |
 | 🏬 Waystation | cargo actually landed, nearby | Lunar Mass Drivers |
 | 🛡️ Patrol Station | safer crossings along the lane | Modular Megastructures |
 | ⛰️ Mass Driver Array | **speed for passing ships** | Magnetoplasma Sails |
-| 📡 Communication Array | **logistics reach** (`link`) · research | Quantum Buoy Network |
-| 🔬 Research Station | research home to Earth | Quantum Buoy Network |
+| 📡 Communication Array | **logistics reach** (`link`) · research | Quantum Buoy Network (Signal III) |
+| 🔬 Research Station | research home to Earth · **a research front** | Standing Research Cadres (com3) |
 | 🔨 Frontier Shipyard | ship construction · slipways | Orbital Drydocks |
 | 🛞 Orbital Ring | **construction speed** · millions of people | Nanofactory Yards |
 
@@ -332,7 +341,7 @@ Reference numbers (seed 1234, endgame: all tech, Sol fully developed):
 | The chain's effect on its own bearing | frontier median 23.9 ly out, vs 39.1 direct (whole sky: unmoved) |
 | 1 / 3 / 6 systems fully built | 1,515 / 2,257 / 3,371 research/yr · 2.6M / 7.8M / 15.7M souls |
 | A 90 ly Grand Ark crossing | 703 yrs · 532 with one Great Driver · 351 with a 3-driver corridor (cap) |
-| Charted with com4 alone / + one Far Horizon Array | 48 / 175 → **102 / 175** |
+| Charted with Synthetic Apertures alone / + one Far Horizon Array | 79 / 175 → **149 / 175** |
 
 ## Communication is NOT instant — you manage a memory (js/comms.js)
 
@@ -346,16 +355,24 @@ lagYrs  = distanceLy(Sol → place) / signalC
 signalC = fx.signal × relay boost along the path × the colony's own Relay Array
 ```
 
-`fx.signal` is a MAX-aggregated Communications-branch key and starts **below
-c** — an unaided store-and-forward laser link does not travel as the crow
-flies. It reaches true lightspeed at the quantum buoys, and only the two
-exotic tiers pass it:
+`fx.signal` is a MAX-aggregated key on the Communications branch's **Signal
+road** (`sig1…sig5` — it is not on the spine, see the Archive section) and
+starts **below c**: an unaided store-and-forward laser link does not travel as
+the crow flies. It reaches true lightspeed at the quantum buoys, and only the
+two exotic tiers pass it:
 
-| | none | com1 | com2 | com3 | com4 | com5 |
+| | none | sig1 | sig2 | sig3 | sig4 | sig5 |
 |---|---|---|---|---|---|---|
+| | | Beam Steering | Laser Relay Chains | Quantum Buoys | Interstellar Internet | Tachyon Beacons |
 | signal | 0.55c | 0.70c | 0.85c | **1.00c** | 1.60c | 3.00c |
 | 15 ly, one way | 27 yrs | 21 | 18 | 15 | 9 | 5 |
 | 60 ly, one way | 109 yrs | 86 | 71 | 60 | 38 | 20 |
+
+**The numbers did not move; the road to them did.** Before Phase 8 these five
+values rode on the Communications spine alongside labs, colony science, the
+survey horizon and ship mishaps — so every run researched all five for four
+unrelated reasons and light lag was never a choice. Shortening the loop is now
+a road you walk *instead of* the chart.
 
 **Communication Arrays** (the `array` station, js/works.js) carry the SPATIAL
 fx key `relay`: every array within `BALANCE.comms.relayLy` of a message's path
@@ -387,7 +404,7 @@ and the answer applies a further lag later. **If it does not fit, the people on
 the ground take the default and Earth reads about it years later** —
 deliberately the same code path headless takes, `SE.uid()` skip included.
 
-| Crisis | Can wait | Earth is consulted out to… (no tech → com5) |
+| Crisis | Can wait | Earth is consulted out to… (no tech → sig1 → … → sig5) |
 |---|---|---|
 | 📢 Colonial unrest | 30 yrs | 8.3 → 11 → 13 → 15 → 24 → 45 ly |
 | ✊ Unrest aboard | 25 yrs | 6.9 → 8.8 → 11 → 13 → 20 → 38 ly |
@@ -528,22 +545,332 @@ each survey becomes the next one's vantage point (chart 22 → 29, frontier
 61 ly, same 1400 materials, centuries more flight time). Communications
 tech is the other lever: tier 1 → 26 charted, tier 3 → 38, tier 5 → 61.
 
-## The tech tree is a prerequisite DAG (js/tech.js)
+## The Research Archive: THEORY is cheap, EVIDENCE is not (js/tech.js)
 
-(`fx.telescope` is a MAX key like the rest; it multiplies every detection
-radius in `SE.BALANCE.survey` — see the fog-of-war section above.)
+Research used to be six columns of five and a progress bar. It is now the
+one system that reads the whole rest of the game back at you. **70 techs**
+(65 on the tree, 5 you can only find), and four things make it what it is.
 
-`SE.TECHS[].req` lists prerequisite tech ids, INCLUDING cross-branch links
-(e.g. Antimatter Catalysis needs Lunar Mass Drivers; Closed-Loop Ecology
-needs Hydroponics). Most techs exist to unlock parts (parts point back via
-`techReq`) or raise `yardMax`; passive fx are aggregated per key: MAX for
-multipliers/bonuses, MIN for `consumption`, SUM for `slipway`/`autoExpand`.
-There is no per-branch supersede rule anymore — keep per-branch fx values
-monotonic across tiers so MAX/MIN aggregation stays correct.
+### 1. FIELD DATA — you cannot buy having been somewhere
+
+Research points are **theory**: labs on Earth, in Sol and on colony worlds
+grind them out whether or not anything is happening. **Field data is
+evidence**, and there are three kinds (`SE.FIELDS`), each produced by a
+different half of the game:
+
+| | Produced by | Floor that cannot deadlock |
+|---|---|---|
+| 🧭 **Survey data** | systems charted (0.014/yr each), systems a probe REACHED (0.185/yr each), station `watch` radii, **+12 per completed survey** | Sol's own telescopes keep charting |
+| 🧪 **Voyage data** | ship-years under way (0.22/yr each, more the faster), **+0.45 per light-year actually flown**, on every arrival | Sol's own traffic, 0.14/yr |
+| 🌱 **Settlement data** | colony-years, × (1 + 1.8×(1−hab)) so **marginal worlds teach more**, **+25 per landfall** | Sol's settlements, ×√(pop/1M) |
+
+**From tier 3 up, every programme is COMMISSIONED with field data** — the
+exact Sol/Works pattern moved into the Archive: *pay the hardware at
+commission, pay the work over the years that follow.* Research points are
+the work. This is not a third construction system; it is the same one.
+
+```
+SE.fieldRates(state)   → {survey, voyage, settle} per year. RNG-FREE.
+SE.tickField(state,dt) → adds them. Called from SE.tick.
+SE.startResearch       → spends the data, marks state.research.commissioned,
+                         binds any doctrine. Charged ONCE, ever. No refunds.
+```
+
+Reference (seed 1234): a fresh game makes **0.51 / 0.14 / 0.00** per year. A
+going concern — Sol developed, 6 systems surveyed, 3 ships flying, 2
+colonies — makes **1.94 / 0.85 / 2.54**. Over 250 years with the same (large)
+research income, a Director who never launched anything finishes **35** techs
+with **8 permanently blocked** and **zero discoveries**; one with 5 surveys, a
+colony and two ships finishes **44** and finds three things. That gap is the
+phase.
+
+**Sol is charted but was never *visited*.** `state.stars[0].isSol` carries
+`surveyed: true` from generation, so both `SE.fieldRates` (the survey term)
+and `SE.tickDiscoveries` (the source count) explicitly exclude it — counting
+it would pay a probe's dividend for a probe nobody flew, and would make the
+ambient discovery roll fire every tick of a game in which nothing has ever
+happened. js/galaxy.js draws the same distinction for observatories.
+
+### 2. THE TREE HAS A SHAPE
+
+Each branch keeps a five-node **spine** (`spine: true` — the old tier line,
+same ids, same fx, same costs, so every downstream `techReq` still resolves)
+and gains **side techs** hanging off it: cheaper, narrower, often
+cross-branch. Multiple techs share a `(branch, tier)` cell; the Archive
+stacks them inside one grid cell so the tier rows stay aligned across all
+six columns.
+
+| Branch | Spine | Side | …forks | Hidden |
+|---|---|---|---|---|
+| 🚀 Propulsion | 5 | 5 | 2 | 1 |
+| 🔧 Structures | 5 | 11 | 2 | 1 |
+| 🏠 Habitation | 5 | 6 | 2 | 0 |
+| 🧬 Biotech | 5 | 6 | 2 | 1 |
+| 🏭 Industry | 5 | 6 | 2 | 0 |
+| 📡 Communications | 5 | 14 | 2 | 2 |
+
+**📡 Communications is THREE ROADS off one trunk** — the one branch that is not
+a column. It used to be five spine nodes each carrying four or five keys across
+four unrelated systems (Earth labs, colony labs, ship mishaps, the survey
+horizon, signal speed), which is why it was never a *decision*: it was
+compulsory for four separate reasons at every tier.
+
+| Road | Carries | Ends at |
+|---|---|---|
+| **spine** `com1…com5` | `research` · `colonyResearch` · `programmes` — the Archive itself | Continuous Peer Networks |
+| **Observation** `obs1 · com_interf · com_dopp · obs4 · obs5` | `telescope` · `dataSurvey` — the CHART | ⚖️ The Long Eye |
+| **Signal** `sig1 … sig5` | `signal` — how old the news is | ⚖️ The Short Wire |
+
+`warning` (ship mishaps) left the branch entirely; it lives on the **Structures
+survivability road** (Debris Shielding → Damage Control → Active Deflection →
+Field Emitters → Standing Screens), where not being hit is something you BUILT
+rather than something you transmitted. The values are unchanged at every tier —
+0.05 / 0.12 / 0.22 / 0.32 / 0.45, exactly what com1…com5 used to give — so the
+endgame is where it always was and only the *road to it* moved.
+
+The point of the split: 📡 The Great Antenna stops being a fork bolted onto the
+top of a spine that already did both jobs. It is now the moment two roads you
+have been running side by side demand that you pick one. And the Sol/Works
+stages follow their own road — the Kuiper Frontier and the Watchtower gate on
+Observation, the Communication Array on Signal, the Research Station on the
+spine — so a card that opens a place is a card about that place.
+
+### 3. fx AGGREGATION — the list a key is on IS its semantics
+
+```
+MAX   research colonyResearch production growth buildSpeed habTolerance
+      warning yardMax telescope signal stockpile
+MIN   consumption
+SUM   slipway autoExpand comfort programmes
+MULT  shipSpeed hullIntegrity colonyBuild dataSurvey dataVoyage dataSettle
+```
+
+**MULT is new and it is the reason side techs exist.** MAX is what makes an
+early pick worthless — tier 5 erases tier 1. The side techs live on MULT/SUM
+instead, so a 70-point tier-1 tech is still in the product at tier 5.
+Along one road the full stacks are `shipSpeed ×1.23` (capped ×1.50),
+`colonyBuild ×3.07`, `dataSurvey ×3.24`, `comfort +29` (capped +18).
+
+The two that touch a ship's stats are **capped** (`BALANCE.ship.techSpeedMax`
+/ `techComfortMax`) via `SE.techShipSpeedMult` / `SE.techComfortBonus`, read
+by `SE.designStats` and nowhere else — without them a fully committed branch
+would rewrite the voyage-survival tables the whole game is balanced against.
+
+### 4. DOCTRINES — six permanent forks, and they bind at COMMISSION
+
+Techs sharing a `doctrine` group are mutually exclusive. **Commissioning one
+forecloses the others for the rest of the run** — and it binds at commission,
+not at completion, so the data you spend can never be stranded by a later
+choice. The UI asks with a `confirm()`; it is the only research decision that
+does.
+
+| Fork | Roads |
+|---|---|
+| 🔥 The Crossing | **Overburn Protocols** (speed ×1.18, Overburn Torch 0.26c) vs **Cold-Running Cores** (×1.06, mishaps −24%, Steady-State Torch) |
+| 🏗️ The Yards | **Standard Pattern Fleets** (build ×3.6, +1 berth) vs **Bespoke Hull Craft** (hulls ×1.55, +5 comfort, Artisan Deck) |
+| 🏙️ The Decks | **Density Codes** (Warren Block: 1,100 souls, comfort 30) vs **Sanctuary Decks** (420 souls, comfort 72, +5 everywhere) |
+| 🌾 The Living World | **Saturation Agronomy** (yield ×2.9) vs **Xenoadaptive Medicine** (+24% habitability, crews ×1.18) |
+| ⚙️ The Programme | **Just-In-Time Yards** (+2 berths, SUMMED) vs **Total Reclamation** (needs −50% a tier early) |
+| 📡 The Great Antenna | **The Long Eye** (horizon ×6.5 — past com5) vs **The Short Wire** (signal 3.60c — past com5) |
+
+The Great Antenna is the shape to imitate: **each road's number beats the
+entire tier-5 spine in its own axis, and the other axis stays capped at what
+com5 gives.** Whichever you pick is permanently the best you will ever have
+at that one thing. A fork whose numbers a later tier supersedes is a tax,
+not a build — the harness `tech` report's doctrine table marks every value
+that beats the spine with a ✓ so this cannot rot silently.
+
+### 5. A CARD SAYS WHAT IT GIVES YOU — and never in prose
+
+The Archive was the **fourth** construction system in the game and the only
+one rendering its effects from an English sentence a human typed by hand.
+Sol has `SE.siteFxLabel`, Works has `SE.stationFxLabel`, colony projects have
+`SE.projectFxLabel` — tech had nothing, so its numbers were inconsistent,
+sometimes absent, and always mixed into flavour. It now has the fourth
+member of that family:
+
+```
+SE.techFxLabel(key, val) → { icon, text, short, agg, note }   ONE table, in tech.js
+SE.techEffects(tech)     → every fx as a rendered line
+SE.techEffectText(tech)  → flat text, for the log line and the harness
+SE.techUnlockDetails(id) → structured unlocks: parts AND Sol/Works stages
+```
+
+Three rules, and the harness enforces all three:
+
+1. **Never write a number into a tech `desc`.** If a value is not rendered
+   from `fx`, or off an unlock's own data, it is not real — a hand-typed
+   number silently drifts out of sync with the table it describes. `desc` is
+   flavour, full stop.
+2. **Every effect carries its own AGGREGATION** ("adds — never replaced" vs
+   "best value wins — a later tier replaces this"). That distinction is the
+   entire reason to buy a 70-point tier-1 side tech at tier 5, and before
+   this the player could only learn it from prose on three cards in seventy.
+   The two capped keys say so (`FX_CAP`, tech.js).
+3. **An unlock is never a bare name.** `SE.techUnlockDetails` returns slot,
+   footprint, cost and effect for every part — all of it generated from the
+   part's own data via `SE.modFxLabel` (**ship.js**, shared with the designer
+   palette so the two can never disagree) — plus the **55 Sol site and Deep
+   Space Works stages** that 14 techs open and no card used to mention.
+
+`node tools/headless.js archive` prints exactly the lines the player is
+shown and fails on: an fx key with no label, a desc carrying a number, or a
+tech with no visible payload at all. Run it after touching any tech, fx key
+or part.
+
+**The Archive screen is two surfaces** (ui.js). The GRID is navigation: a
+tile carries a name, at most two effect chips and its state, never prose. The
+RAIL is the answer: flavour, every effect with its aggregation, every unlock
+with its stats, prerequisites, the evidence bill, and the **Begin button** —
+which lives only there, so the grid can never commit an irreversible doctrine
+on a stray click. A view filter (**Available** by default, All, or one
+branch) fixes the real problem: the old screen rendered 65 cards at game
+start of which **six** could be clicked. Tier rows collapse when nothing in
+view sits on them, and prerequisite edges are drawn only for the selected
+tech — all ~90 at once were a grey lattice carrying no information.
+
+The screen also **searches itself**. The box in the header matches the *same
+rendered strings the cards show* — every `SE.techFxLabel` line, every
+`SE.techUnlockDetails` entry, the flavour — so "speed" really does find every
+programme that touches a ship's cruise speed, "berth" finds the slipways and
+"Luna" finds the tech that opens Luna's next stage. Several words narrow. It
+deliberately searches the WHOLE tree and overrides the view filter: a question
+about what exists must not be silently answered with "…among the six things you
+can afford today". Never search the raw fx KEY names — `dataSurvey` is not a
+word a player would type.
+
+### 6. HOW MANY FRONTS, and THE ROAD
+
+Two things share one piece of state (`state.research`) and are the answer to
+the same complaint: research was a single stream that had to be re-aimed by
+hand every time something landed.
+
+**Fronts.** `SE.researchSlots(state)` = `BALANCE.research.slotsBase` (**1**)
++ the SUM fx `programmes` + the same key summed over the Deep Space Works,
+capped at `slotsMax` (**4**). Nothing grants it below tier 3, so the opening of
+the game is untouched. Breadth is never free:
+
+```
+total output at n fronts = 1 − parallelTax × (n−1)      ← ×1.00 EXACTLY at n=1
+each front gets          = that, split evenly
+```
+
+| Under way | Total output | Each front | Burned |
+|---|---|---|---|
+| 1 front | ×1.00 | 100% | 0% |
+| 2 fronts | ×0.91 | 45.5% | 9% |
+| 3 fronts | ×0.82 | 27.3% | 18% |
+| 4 fronts | ×0.73 | 18.3% | 27% |
+
+Two 5,000-point programmes at 200/yr: **serial** lands the first at yr 25 and
+both at yr 51; **parallel** lands the first at yr 55 and both at yr 56. Running
+two roads at once is always later on both — *what breadth buys is not having to
+guess the order*, and the tax is what stops that from being free. Capacity
+comes from `com3` (+1), `com5` (+1) and every Research Station III (+1).
+
+**The road.** `SE.techRoadTo(state, id)` returns the unresearched prerequisite
+chain, dependencies first; `SE.queueResearch` puts it in `state.research.queue`
+and `SE.fillResearchSlots` feeds free fronts from the head as they open. The
+rail's **⏩ Queue the road here** button is the whole feature: the prerequisite
+chain was always *readable* and never *actionable*, so the player read it and
+then walked back into the grid to click Begin five times over four centuries.
+
+**The road will not commit a DOCTRINE.** It parks at the fork, logs once, and
+waits — a fork is the one research decision the game asks for out loud and an
+autopilot must never answer it. The queue also stops at anything it cannot
+start (evidence short, prerequisite unmet) rather than skipping ahead, so a
+stalled road is visible instead of quietly reordered.
+
+Progress lives in `r.banked[id]` for **every** tech, active or set aside, so
+`SE.stopResearch` frees a front and loses nothing. There is no `activeId` and
+no `progress` any more — `r.active` is an array and `SE.activeResearch` /
+`SE.researchProgress` are the accessors. A panel reading `r.activeId` is a bug.
+
+### Five invariants
+
+1. **Field data is paid at COMMISSION and never refunded**, exactly like Sol
+   materials and Works materials. `state.research.commissioned` is the
+   record; switching the active programme afterwards is free and keeps
+   banked progress.
+2. **Nothing deadlocks.** Every kind has a floor Sol itself produces. The
+   wall must always be *slow*, never *impossible* — if a tuning change makes
+   a rate 0 in any reachable state, a branch becomes unplayable.
+3. **The MULT keys are neutral at exactly 1 and the SUM keys at exactly 0.**
+   A game that researches nothing must be arithmetically identical to
+   pre-Phase-7 on every formula those keys touch.
+4. **Doctrine roads must not be superseded.** The yardstick is not the spine
+   any more (it stopped meaning anything the moment `telescope`/`signal`
+   moved off it) — it is **every non-fork, non-hidden tech in the game at
+   once**, which is what "beats what you could have had anyway" always meant.
+   The `tech` report's ✓ column runs that comparison. Both roads of 📡 The
+   Great Antenna must keep their ✓; the other five forks pay in **parts** and
+   say so in the Unlocks column.
+5. **`js/tech.js` takes NO RNG DRAW, EVER** (the works.js/comms.js
+   discipline). Every draw in the phase lives in js/discoveries.js. The
+   fronts, the split and the whole queue are draw-free too.
+6. **One front is arithmetically the old game.** `programmes` is neutral at 0,
+   `slotsBase` is 1, `researchParallelEff(1)` is exactly 1, and a fresh game's
+   road is empty. The `programmes` report's guard block checks all of it.
+
+Entry points (all sim-side, DOM-free): `SE.computeEffects`, `SE.canResearch`,
+`SE.techBlockedByData`, `SE.startResearch`, `SE.stopResearch`,
+`SE.tickResearch`, `SE.researchSlots`, `SE.researchParallelEff`,
+`SE.activeResearch`, `SE.researchProgress`, `SE.techRoadTo`,
+`SE.techRoadBlocked`, `SE.queueResearch`, `SE.clearResearchQueue`,
+`SE.dequeueResearch`, `SE.fillResearchSlots`, `SE.fieldRates`,
+`SE.tickField`, `SE.fieldPools`, `SE.grantField`, `SE.techDataCost` /
+`Paid` / `Affordable` / `Shortfall` / `Eta`, `SE.doctrineChosen`,
+`SE.doctrineRivals`, `SE.techForeclosed`, `SE.techVisible`, `SE.techsAt`,
+`SE.techPath`, `SE.branchTier`, `SE.techShipSpeedMult`,
+`SE.techComfortBonus`, `SE.researchStockpileCap`. ui.js `renderTechScreen` /
+`techTileHtml` / `techDetailHtml` / `techQueueHtml` / `dataCostHtml` /
+`doctrineHtml` / `fieldGaugesHtml` render it.
+
+**`SE.techPath(maxTier, picks)` is what "all tech" means now** — one road
+through the doctrines, hidden techs excluded. Anything that used to write
+`SE.TECHS.map(t => t.id)` is a bug: there is no game state holding both
+halves of a fork.
 
 `tools/headless.js` loads everything up to `sim.js` in Node — keep the
 sim-side files free of `document`/`window`-API usage (using the `window.SE`
 namespace object is fine; DOM calls are not).
+
+## The galaxy teaches you things you did not ask for (js/discoveries.js)
+
+Findings triggered by things ARRIVING, never by a timer:
+
+```
+'survey'    a probe completes a survey          30% · js/ship.js
+'landfall'  a colony is founded                 45% · js/ship.js
+'crossing'  a ship arrives past 8 ly            22% · js/ship.js
+'ambient'   the slow return of a civilisation   1%/yr × sources (cap 12)
+```
+
+They pay in **field data**, sometimes in research points, and five of them
+**unlock a hidden tech** — a node that is not on the tree at all until it is
+found (`state.techFound`), and whose numbers are the only ones in the game
+that beat the tier-5 spine: Precursor Alloys (hulls ×1.80), Cryptobiotic
+Spores (yield ×3.4, past Panspecies), The Persistent Signal, Gravitational
+Lens Astronomy, Drift Navigation. `once: true` fires a single time per run;
+everything else respects `repeatCooldownYrs` (60).
+
+Two of them carry a `need` predicate answered against the trigger's context
+(`heavyStar` — an O/B/A/F primary; `livingWorld` — hab ≥ 0.5 on an ocean or
+rocky world), so the sky you probe decides what you can find in it.
+
+**Three invariants:**
+
+1. **`SE.tickDiscoveries` takes NO RNG DRAW AT ALL until something has been
+   surveyed or settled.** The guard is one line and it is the reason the
+   opening of the game is still the opening it always was.
+2. **Ids come from `state.discoveries.seq`, never `SE.uid`** (the works.js
+   discipline).
+3. **A hidden tech is reachable by no other route.** If anything else ever
+   puts one on the tree, the only reason to leave Sol evaporates.
+
+Entry points: `SE.rollDiscovery`, `SE.tickDiscoveries`, `SE.applyDiscovery`,
+`SE.discoveryEligible`, `SE.discoveriesFound`, `SE.foundTechs`,
+`SE.hiddenTechCount`.
 
 ## Decision events (js/decisions.js)
 
@@ -637,11 +964,11 @@ Current reference numbers (seed 1234 — rerun the harness after any change):
 
 | Scenario | Outcome |
 |---|---|
-| 1000 settlers, hab 0.62, supplied, no tech | plateaus ~65%; imports 27/yr @ yr100 growing with pop forever |
-| same, Industry focus from founding | plateaus ~87%, 13.4k total imports over 300 yrs (vs 41.2k balanced) |
-| same, Agriculture focus from founding | plateaus ~73%; a mid-life switch adds ~14 pts within 5 yrs |
-| same, Science focus | ~46% self-suff, 7.4/yr research to Earth (vs 3.4 balanced) |
-| same, Expansion focus | 1.0M pop at yr 300 (vs 204k), ~41% self-suff, 6.5× the import bill |
+| 1000 settlers, hab 0.62, supplied, no tech | plateaus ~64%; 45.8k total imports over 300 yrs |
+| same, Industry focus from founding | plateaus ~87%, 13.8k total imports over 300 yrs |
+| same, Agriculture focus from founding | plateaus ~70-73%; a mid-life switch adds ~13 pts within 5 yrs |
+| same, Science focus | ~49% self-suff, 7.0/yr research to Earth (vs 3.4 balanced) |
+| same, Expansion focus | 886k pop at yr 300 (vs 209k), ~40% self-suff, 5× the import bill |
 | same + Biotech II | self-sufficient year ~61 |
 | same, abandoned | famine die-back to ~100, tiny remnant stabilizes |
 | same, University commissioned yr 40 | built yr 65, research 6.2/yr (vs 3.4), self-suff −2 pts |
@@ -649,9 +976,18 @@ Current reference numbers (seed 1234 — rerun the harness after any change):
 | 1000 settlers, hab 0.30, supplied | plateaus ~30–40%, imports grow forever |
 | same + Geothermal Grid yr 40 | built yr 75, plateaus ~45%, 38k pop at yr 300 (vs 22k) |
 | same + Biotech IV | self-sufficient year ~20 (late-game payoff) |
-| 200-yr voyage, comfort 25 | ~260/1000 arrive (below-replacement TFR 1.8) |
-| 200-yr voyage, comfort 70 | full ship arrives (TFR 3.6 refills the hull) |
+| 200-yr voyage, comfort 25 | 234/1000 arrive (below-replacement TFR 1.8) |
+| 200-yr voyage, comfort 70 | 978/1000 arrive (TFR 3.6 refills the hull) |
 | Research tier 1 | ~25 yrs on Earth alone; ~13 yrs with Earth Orbit built |
+| The Archive | 83 techs · 78 on the tree · 5 found only by discovery · 54 need field data |
+| Field data, fresh game | 🧭 0.32 · 🧪 0.14 · 🌱 0.00 per year |
+| Research fronts | 1 at the start · +1 at com3 · +1 at com5 · +1 per Research Station III · cap 4 |
+| The parallel tax | 2 fronts ×0.91 total · 3 ×0.82 · 4 ×0.73 (serial always lands the first sooner) |
+| …a going concern (Sol + 6 surveys + 3 ships + 2 colonies) | 🧭 1.94 · 🧪 0.85 · 🌱 2.54 per year |
+| 250 yrs, same research income, never left Sol | 43 techs done, **10 permanently blocked on evidence**, 0 discoveries |
+| …vs 5 surveys, 1 colony, 2 ships | 54 techs done, 7 blocked, 3 discoveries |
+| Antimatter Catalysis (T3) needs 🧪30 | 214 yrs of Sol traffic alone · 35 yrs with ships flying |
+| Tier-1 side techs, still paying at tier 5 | shipSpeed ×1.23 (cap 1.50) · colonyBuild ×3.07 · dataSurvey ×3.24 |
 | Sol at game start | 1.2 work/yr · 3 sites open: Earth Orbit 90 mat, Luna 100, Mars 140 |
 | A developed Sol, yr 40 | 43.6 mat/yr and 17.8 research/yr (vs 27.5 / 5.8 doing nothing) |
 | Sol fully built, all tech | 2,681 mat/yr · 2,669 sup/yr · 1,144 res/yr · 2.05M living in Sol |
@@ -659,17 +995,18 @@ Current reference numbers (seed 1234 — rerun the harness after any change):
 | Opening chart (seed 1234) | 22 of 174 systems inside the 20 ly horizon; 0 surveyed |
 | 8 probes, nearest-first | chart 22 → 26, frontier 10 ly |
 | 8 probes, farthest-charted-first | chart 22 → 29, frontier 61 ly |
-| Communications I / III / V | chart 26 / 38 / 61 with no probes flown at all |
-| News from a 15 ly colony | 27 yrs old with no comms tech · 15 at com3 · 5 at com5 |
+| Observation road I / III / V | chart 26 / 43 / 61 with no probes flown at all |
+| News from a 15 ly colony | 27 yrs old with no comms tech · 15 at Signal III · 5 at Signal V |
 | News from a 60 ly colony | 109 / 60 / 20 yrs — and 8 with a 3-array corridor |
 | Earth's picture of a growing colony | understates its population by ~35–40%, permanently |
-| The Director is consulted about an epidemic out to | 3.3 ly (no tech) → 18 ly (com5) |
+| The Director is consulted about an epidemic out to | 3.3 ly (no tech) → 18 ly (Tachyon Beacons) |
 | …about colonial unrest out to | 8.3 ly → 45 ly |
-| Probe (yard 1) | 160 mat ≈ 6 yrs of starting income, 4.2% c |
-| Clipper pioneer ship (yard 2) | 550 mat, 300 colonists @ comfort 22, 2.8% c (1 pod + 2 berth stacks fit the 16-cell frame) |
-| Clipper freighter (yard 2) | 450 mat, 600 cargo (3 pods) |
-| Hauler generation ship (yard 4, tier-2 tech) | ~1700 mat, 1000 colonists @ comfort 52 (bulk hold + eco-loop + 4 rot-habs in 38 cells) |
-| Grand Ark generation ship (all tech) | ~17.9k mat, ~29k colonists @ comfort 89 |
+| Probe (yard 1) | 175 mat ≈ 6 yrs of starting income, 4.2% c |
+| Clipper pioneer ship (yard 2) | 850 mat, 600 colonists @ comfort 22, 2.8% c |
+| Clipper freighter (yard 2) | 650 mat, 1000 cargo |
+| Hauler generation ship (yard 4, tier-2 tech) | 2,460 mat, 1,600 colonists @ comfort 48, 4.2% c |
+| Grand Ark generation ship (one road through all tech) | 13.7k mat, 17.2k colonists @ comfort 95, 15.7% c |
+| Tech's share of that speed | ×1.23 from four stacking Propulsion side techs (α Cen 34 → 28 yrs) |
 
 ## Colony focus policies (js/colony.js + SE.BALANCE.colony.focus)
 
@@ -797,8 +1134,51 @@ the pacing.
 ## How to add things (recipes)
 
 - **New tech**: append to `SE.TECHS` in data.js (branch, tier, cost, `req`
-  list of prerequisite ids, `fx`). fx keys aggregate MAX (most), MIN
-  (`consumption`) or SUM (`slipway`, `autoExpand`) — see tech.js.
+  list of prerequisite ids, `fx`). Decide three things first:
+  - **spine or side?** `spine: true` is one of the five backbone nodes of a
+    branch and its fx should be MAX-class (a later tier supersedes it).
+    Anything else is a side tech and its fx should be **MULT or SUM** class,
+    or it will be worthless the moment the next spine tier lands.
+  - **does it need EVIDENCE?** Tier 3 and up carries `data: { survey|voyage|
+    settle: n }`, paid at commission. Pick the kind the tech's own branch
+    naturally produces (Propulsion/Structures/Habitation → voyage,
+    Biotech/Industry → settle, Communications → survey). Tier 1–2 carries
+    none, by design: the opening of the game must not move.
+  - **is it a FORK?** `doctrine: '<group>'` makes it mutually exclusive with
+    its siblings. Its numbers must **beat the whole tier-5 spine** in at
+    least one key, or it is a tax rather than a build.
+  - **is it ONE PROMISE?** A tech may carry one *theme*. Several fx keys are
+    fine when they are one idea said in the sim's own terms (`bio3`: yield +
+    needs + tolerance is *"crops that work"*). Unrelated axes bundled under
+    one name is what made the old cards unreadable — if you are about to hang
+    a part on a tech whose fx are about something else, that part wants its
+    own side tech. **Doctrines are exempt**: a fork must be a build, not a
+    number, so a package is the point.
+  A genuinely NEW fx key needs a neutral value in `SE.computeEffects`, its
+  name in exactly one of `MAX_KEYS`/`MIN_KEYS`/`SUM_KEYS`/`MULT_KEYS`
+  (tech.js — the list IS the semantics), **a line in `FX_LABEL` (tech.js)
+  with both a `text` and a `short` form**, and a call site folding it into the
+  formula it belongs to. The neutral MUST be a true no-op (×1 / +0) or every
+  baseline table moves. Rerun `node tools/headless.js tech` and check the
+  doctrine table's ✓ column, then `node tools/headless.js archive` — a key
+  with no label prints as MISSING and fails the guard.
+- **New source of a RESEARCH FRONT**: grant `programmes: n` — a SUM key with a
+  neutral of 0 — from a tech `fx`, or from a Deep Space Works station stage
+  (it is already on works.js's `FX_SUM` and has a `stationFxLabel` line).
+  `SE.researchSlots` reads both and clamps to `BALANCE.research.slotsMax`;
+  nothing else needs touching. Keep it at tier 3 or later, or the opening of
+  the game moves — the `programmes` report's guard checks exactly that. Do NOT
+  put it on a Sol site: Sol has no `programmes` neutral and adding one there
+  would mean a third aggregation path for one key.
+- **New DISCOVERY**: append to `SE.DISCOVERIES` in data.js with a `trigger`
+  (`survey` / `landfall` / `crossing` / `ambient`), a weight, and what it
+  pays (`data`, `research`, `unlock`). A `need` predicate goes in `NEEDS`
+  (discoveries.js). Nothing else needs touching — the roll sites, the log
+  line and the harness catalogue all iterate `SE.DISCOVERIES`. **Add no roll
+  site that fires before something has been surveyed or settled.**
+- **New HIDDEN tech**: `hidden: true` plus a discovery whose `unlock` names
+  it. It must be the ONLY route to that tech, and its numbers should beat
+  the tier-5 spine — that is the entire payoff for having gone somewhere.
 - **New ship part**: append to `SE.HULLS` / `SE.DRIVES` / `SE.MODULES` in
   data.js with a `techReq` (and `yardReq` + `grid` mask for hulls; `shape`
   mask + `icon` for modules — advanced parts should trend SMALLER for the
@@ -806,7 +1186,9 @@ the pacing.
   (capacity/comfort/cargo/hullHp/shipConsumption/eventGuard/survey/
   speedBoost/repair/researchPerYr); a genuinely new fx key needs handling
   in designStats + launchShip (+ tickShips or earthRates if it acts over
-  time) and a line in ui.js `modFxLabel`. Check
+  time) and a line in **`SE.modFxLabel` (ship.js)** — the one description of
+  a part, read by BOTH the designer palette and the Research Archive, so the
+  two can never disagree. Check
   `node tools/headless.js ships` — it prints preset stats, ASCII frame
   packings per era, and an aux/util fx wiring table. When adding a hull,
   make sure the colony preset still packs sensibly (grids need enough
@@ -909,6 +1291,27 @@ the pacing.
 4. Open `index.html` mentally (or in a browser if available): script order in
    index.html includes any new file BEFORE its first user.
 5. If the Sol inset or a Sol site was touched: `node tools/insetcheck.js`.
+5a. If a tech, an fx key, a doctrine or a discovery was touched:
+   `node tools/headless.js tech`. Check specifically that (a) both roads of
+   📡 The Great Antenna still carry a ✓ and every other fork still pays in a
+   PART (the Unlocks column) — the yardstick is `openRoad`, every non-fork
+   non-hidden tech at once, NOT the spine, (b) the MULT/SUM stack column still
+   climbs, (c) the "two Directors" table still shows a gap in the BLOCKED
+   column, and (d) no field-data rate is 0 in a reachable state.
+   Anything that writes `SE.TECHS.map(t => t.id)` is a bug — use
+   `SE.techPath(5)`, which takes one road through the forks.
+   **Then `node tools/headless.js archive`** — all three guards must print ✓
+   (no unlabelled fx key, no number hand-typed into a `desc`, no tech whose
+   payload is invisible) — **and `node tools/headless.js programmes`**, whose
+   guard block is the "one front is arithmetically the old game" invariant.
+   NOTE: adding a tech shifts the Sol strategy table and everything downstream
+   of it, because `solStrategyRun` drives a generic player whose pick order
+   changes. It now picks the cheapest **spine** tech first and only then the
+   cheapest anything — deliberately, because a plain cheapest-first player is
+   not stable against the tree growing sideways (nine new Communications side
+   techs collapsed all four strategies onto one row). That is a content
+   effect, not a balance change — confirm the fx values, THE OPENING and the
+   Luna-question table are untouched before accepting the diff.
 5b. If anything under js/comms.js was touched: capture `node tools/headless.js`
    BEFORE the change and `diff` after. Reports `earth` … `stations` must be
    byte-for-byte identical — light lag changes what the Director SEES, never

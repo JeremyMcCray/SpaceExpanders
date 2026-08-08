@@ -172,7 +172,12 @@
     const C = BC();
     const star = state.stars[colony.starId];
     const workers = SE.demo.count(colony.demo, C.workFromCohort, C.workToCohort);
+    // fx.colonyBuild is the MULT-class tech key (js/tech.js): prefab
+    // foundations, frontier medicine, xenoadaptive colonists, self-
+    // assembling frames. It stacks across every tech that grants it and is
+    // exactly ×1 with none of them researched.
     return workers * C.buildPerWorkerYr * state.effects.production * star.res
+      * (state.effects.colonyBuild || 1)
       * (0.3 + colony.morale) * SE.focusWeights(colony).build;
   };
 

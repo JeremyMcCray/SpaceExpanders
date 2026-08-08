@@ -124,7 +124,9 @@
         for (const id of state.researched) maxTier = Math.max(maxTier, SE.techById[id] ? SE.techById[id].tier : 0);
         const tier = maxTier + 1;
         if (tier > 5) return null;
-        const cheapest = Math.min(...SE.TECHS.filter(t => t.tier === tier).map(t => t.cost));
+        // Hidden techs (js/discoveries.js) are not on the tree yet, so the
+        // Assembly cannot price a directive against one.
+        const cheapest = Math.min(...SE.TECHS.filter(t => t.tier === tier && !t.hidden).map(t => t.cost));
         const rate = Math.max(0.1, SE.earthRates(state).research);
         const yrs = SE.clamp(cheapest / rate * B.techTierSlack + B.techTierBaseYrs, 15, 120);
         return { typeId, icon: f.icon, name: f.name, tier,

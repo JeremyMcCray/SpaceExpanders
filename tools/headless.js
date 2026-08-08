@@ -21,6 +21,7 @@
      node tools/headless.js sol       # Sol system development: sites, strategies
      node tools/headless.js stations  # Deep Space Works: megaprojects at other stars
      node tools/headless.js comms     # light lag: news age, relays, command window
+     node tools/headless.js archive   # what every tech CARD says, rendered from data
      node tools/headless.js --seed 42 # deterministic RNG (default 1234)
 
    How it works: a tiny `window` shim is created, the sim-side game files are
@@ -44,7 +45,7 @@ vm.createContext(sandbox);
 const ROOT = path.join(__dirname, '..');
 // Simulation-side files only, same order as index.html
 const FILES = ['js/util.js', 'js/data.js', 'js/demography.js', 'js/galaxy.js',
-  'js/tech.js', 'js/sol.js', 'js/works.js', 'js/comms.js', 'js/decisions.js',
+  'js/tech.js', 'js/discoveries.js', 'js/sol.js', 'js/works.js', 'js/comms.js', 'js/decisions.js',
   'js/history.js', 'js/directives.js', 'js/ship.js', 'js/colony.js', 'js/sim.js'];
 for (const f of FILES) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), sandbox, { filename: f });
@@ -117,7 +118,7 @@ function reportEarth() {
 
   header('RESEARCH PACING (no colonies, base labs, uninterrupted)');
   const tiers = [1, 2, 3, 4, 5].map(tier => {
-    const t = SE.TECHS.find(x => x.branch === 'Propulsion' && x.tier === tier);
+    const t = SE.TECHS.find(x => x.branch === 'Propulsion' && x.spine && x.tier === tier);
     return { tier, name: t.name, cost: t.cost, years: fmt(t.cost / r.research) };
   });
   table(tiers, [
@@ -255,7 +256,9 @@ function layoutAscii(design) {
 
 function reportShips() {
   header('SHIP DESIGNS (auto-fitted presets per tech era & shipyard level)');
-  const tier = n => SE.TECHS.filter(t => t.tier <= n).map(t => t.id);
+  // "All tech up to tier N" now means ONE ROAD through the doctrines and no
+  // hidden techs — there is no game state holding both halves of a fork.
+  const tier = n => SE.techPath(n);
   const eras = [
     { label: 'start (yard 1)', yard: 1, researched: [] },
     { label: 'start (yard 2)', yard: 2, researched: [] },
@@ -874,7 +877,12 @@ function reportSurvey() {
 
   header('HORIZON BY COMMUNICATIONS TIER (no probes flown)');
   const comRows = [{ tier: '—', tech: 'none', mult: '×1.0', horizon: fmt(B.telescopeLy) + ' ly', charted: chartedNow(fresh) }];
-  const comTechs = SE.TECHS.filter(t => t.branch === 'Communications').sort((a, b) => a.tier - b.tier);
+  // The OBSERVATION ROAD, derived rather than listed: the Communications
+  // techs that actually carry `telescope`, in tier order. After the Phase-8
+  // spine split the spine grants no horizon at all — walking it here would
+  // print five rows of ×1.0 and quietly claim the chart never widens.
+  const comTechs = SE.TECHS.filter(t => t.branch === 'Communications' && !t.hidden
+    && !t.doctrine && t.fx && t.fx.telescope).sort((a, b) => a.tier - b.tier);
   for (let i = 0; i < comTechs.length; i++) {
     const st = SE.newGame(SEED);
     st.researched = comTechs.slice(0, i + 1).map(t => t.id);
@@ -992,12 +1000,22 @@ function reportAutoDirectives() {
 function solStrategyRun(priority, years, marks) {
   const state = SE.newGame(SEED);
   const out = { rows: {}, stages: 0, spent: 0 };
-  const cheapestResearchable = () => SE.TECHS
-    .filter(t => SE.canResearch(state, t)).sort((a, b) => a.cost - b.cost)[0];
+  // The research BACKDROP. Its only job is to be identical across all four
+  // strategies so the table compares BUILD ORDERS and nothing else — which
+  // means it must also be stable against the tree growing sideways. A plain
+  // "cheapest available" player is not: every side tech added anywhere in the
+  // game undercuts the spine and pushes the tech that gates a Sol stage
+  // further out, and in Phase 8 nine new Communications side techs collapsed
+  // all four strategies onto the same row. So: cheapest SPINE tech first
+  // (the backbone is what gates places), cheapest anything otherwise.
+  const cheapestResearchable = () => {
+    const open = SE.TECHS.filter(t => SE.canResearch(state, t)).sort((a, b) => a.cost - b.cost);
+    return open.find(t => t.spine) || open[0];
+  };
   runYears(state, years, 0.1, (t) => {
     // a plain, deterministic "generic player": always researching something,
     // always developing the next thing on its list that it can pay for
-    if (!state.research.activeId) {
+    if (!state.research.active.length) {
       const t2 = cheapestResearchable();
       if (t2) SE.startResearch(state, t2.id);
     }
@@ -1165,8 +1183,8 @@ function reportSol() {
   header('A FULLY DEVELOPED SOL (every stage built)');
   const maxRows = [];
   for (const era of [{ label: 'no tech at all', techs: [] },
-    { label: 'tier 1–3', techs: SE.TECHS.filter(t => t.tier <= 3).map(t => t.id) },
-    { label: 'everything researched', techs: SE.TECHS.map(t => t.id) }]) {
+    { label: 'tier 1–3', techs: SE.techPath(3) },
+    { label: 'everything researched', techs: SE.techPath(5) }]) {
     for (const dev of [false, true]) {
       const st = SE.newGame(SEED);
       st.researched = era.techs.slice();
@@ -1213,7 +1231,7 @@ function reportSol() {
 // tables below deliberately leave it OFF — fog is the thing they measure).
 function worksState(rings, techs, reveal) {
   const st = SE.newGame(SEED);
-  st.researched = techs || SE.TECHS.map(t => t.id);
+  st.researched = techs || SE.techPath(5);
   st.effects = SE.computeEffects(st.researched);
   if (!techs) for (const s of SE.SOL_SITES) st.sol.sites[s.id] = SE.siteMaxLevel(s.id);
   st.shipyard = 6;
@@ -1283,7 +1301,7 @@ function reportStations() {
 
   header('DISTANCE IS THE COST (remoteness → price and pace)');
   const mid = SE.newGame(SEED);
-  mid.researched = SE.TECHS.filter(t => t.tier <= 2).map(t => t.id);
+  mid.researched = SE.techPath(2);
   mid.effects = SE.computeEffects(mid.researched);
   for (const s of SE.SOL_SITES) mid.sol.sites[s.id] = 2;
   const late = worksState(0), rung = worksState(2);
@@ -1488,9 +1506,11 @@ function reportStations() {
   // chart that Tachyon Beacons had already handed over would prove nothing.
   const chartOf = (st) => { SE.updateStarKnowledge(st, true); return st.stars.filter(s => SE.starKnown(s)).length; };
   const skyRows = [];
-  const TOWER_TECH = ['com2', 'com3', 'com4'];
-  const upTo = (id) => SE.TECHS.filter(t => t.branch !== 'Communications'
-    || t.tier <= SE.techById[id].tier).map(t => t.id);
+  // Read the gate off the station's own stages, so re-pointing a techReq in
+  // data.js can never leave this table comparing the wrong things.
+  const TOWER_TECH = SE.BALANCE.works.types.watchpost.stages.map(st => st.techReq);
+  const upTo = (id) => SE.techPath(5).filter(tid => SE.techById[tid].branch !== 'Communications'
+    || SE.techById[tid].tier <= SE.techById[id].tier);
   for (let lvl = 1; lvl <= 3; lvl++) {
     const techs = upTo(TOWER_TECH[lvl - 1]);
     const before = worksState(0, techs, false);
@@ -1536,12 +1556,16 @@ function reportStations() {
 // shared stream. Nothing here can move a number above it.
 function reportComms() {
   const B = SE.BALANCE.comms;
-  const COM = ['com1', 'com2', 'com3', 'com4', 'com5'];
+  // The SIGNAL ROAD — derived from the fx, not listed. `signal` left the
+  // Communications spine in Phase 8: it is its own line now, and this table
+  // is the one that would silently flatline if anything moved it again.
+  const COM = SE.TECHS.filter(t => t.branch === 'Communications' && !t.hidden
+    && !t.doctrine && t.fx && t.fx.signal).sort((a, b) => a.tier - b.tier).map(t => t.id);
 
   header('LIGHT LAG — how old the news is');
   console.log('lag = distance / (fx.signal × relay boost on the path). Signal speed starts BELOW c: an');
-  console.log('unaided store-and-forward link does not travel as the crow flies. com3 is the first true');
-  console.log('lightspeed link; only the last two exotic tiers pass c at all. The floor never goes away.');
+  console.log('unaided store-and-forward link does not travel as the crow flies. The buoys are the first');
+  console.log('true lightspeed link; only the last two tiers pass c at all. The floor never goes away.');
   const DISTS = [4, 8, 15, 30, 60, 120];
   const tiers = [{ id: null, name: '— no Communications tech' }]
     .concat(COM.map(id => ({ id, name: SE.techById[id].name })));
@@ -1566,7 +1590,7 @@ function reportComms() {
   const relayRows = [];
   for (let n = 0; n <= 4; n++) {
     const st = SE.newGame(SEED);
-    st.researched = SE.TECHS.map(t => t.id);
+    st.researched = SE.techPath(5);
     st.effects = SE.computeEffects(st.researched);
     // n arrays strung along the bearing to the target, each inside relayLy
     // of the straight line, all at the top stage.
@@ -1588,7 +1612,7 @@ function reportComms() {
   }
   // and what a colony's own Relay Array project adds on top
   const own = SE.newGame(SEED);
-  own.researched = SE.TECHS.map(t => t.id);
+  own.researched = SE.techPath(5);
   own.effects = SE.computeEffects(own.researched);
   const ownLink = SE.commsLink(own, TARGET_LY * SE.CONST.LY_SCALE, 0,
     SE.BALANCE.colony.projects.defs.relay_array.fx.signal);
@@ -1662,6 +1686,540 @@ function reportComms() {
   console.log('settlement that no longer exists. That is the phase.');
 }
 
+// ---------- REPORT: the Research Archive (Phase 7) ----------
+// Appended LAST so every earlier report's RNG stream is untouched.
+//
+// Four things this report exists to prove:
+//   1. THE WALL IS REAL. A Director who never leaves Sol cannot commission
+//      the frontier tiers in any reasonable time; one who is out there can.
+//   2. THE FORKS ARE PERMANENT AND NEITHER IS A TRAP. Both roads of every
+//      doctrine are shown side by side against the tier-5 spine value of
+//      the same key, so a superseded doctrine shows up as an obvious "—".
+//   3. SIDE TECHS NEVER STOP PAYING. Their keys are MULT/SUM class, so the
+//      stack column has to keep climbing.
+//   4. DISCOVERIES ARE THE ONLY DOOR TO THE FOUND TECHS.
+function reportTech() {
+  header('THE RESEARCH ARCHIVE — the shape of the tree');
+  const maxTier = SE.techMaxTier();
+  const shapeRows = SE.TECH_BRANCHES.map(b => {
+    const row = { branch: `${SE.BRANCH_ICONS[b]} ${b}` };
+    let spine = 0, side = 0, doc = 0, hid = 0, cost = 0;
+    for (const t of SE.TECHS) {
+      if (t.branch !== b) continue;
+      if (t.hidden) { hid++; continue; }
+      cost += t.cost;
+      if (t.spine) spine++; else side++;
+      if (t.doctrine) doc++;
+    }
+    row.spine = spine; row.side = side; row.doc = doc; row.hid = hid;
+    row.cost = SE.fmtNum(cost);
+    return row;
+  });
+  table(shapeRows, [
+    { key: 'branch', label: 'Branch' }, { key: 'spine', label: 'Spine' },
+    { key: 'side', label: 'Side' }, { key: 'doc', label: '…of which forks' },
+    { key: 'hid', label: 'Hidden' }, { key: 'cost', label: 'Total 🔬 on the tree' },
+  ]);
+  const nAll = SE.TECHS.length, nHid = SE.hiddenTechCount();
+  const nData = SE.TECHS.filter(t => t.data).length;
+  console.log(`${nAll} techs · ${nAll - nHid} on the tree from the start · ${nHid} found only by DISCOVERY`);
+  console.log(`${nData} of them are commissioned with FIELD DATA as well as research (tier 3 and up).`);
+  console.log(`One road through the ${SE.DOCTRINES.length} doctrines reaches ${SE.techPath(maxTier).length} of them; the other halves are gone for the run.`);
+
+  // ---- 1. the wall ----
+  header('FIELD DATA — what each half of the game produces per year');
+  function fieldState(label, build) {
+    const st = SE.newGame(SEED);
+    st.researched = []; st.effects = SE.computeEffects([]);
+    build(st);
+    const r = SE.fieldRates(st);
+    return { label, survey: fmt(r.survey, 2), voyage: fmt(r.voyage, 2),
+      settle: fmt(r.settle, 2), charted: r.charted, surveyed: r.surveyed };
+  }
+  const fieldRows = [
+    fieldState('fresh game — nothing done', () => {}),
+    fieldState('Sol developed, nothing flown', (st) => {
+      for (const s of SE.SOL_SITES) st.sol.sites[s.id] = SE.BALANCE.sol.sites[s.id].stages.length;
+    }),
+    fieldState('6 systems surveyed', (st) => {
+      let n = 0;
+      for (const s of st.stars) { if (SE.starKnown(s) && s.id !== 0 && n < 6) { s.surveyed = true; n++; } }
+      SE.updateStarKnowledge(st, true);
+    }),
+    fieldState('3 ships under way', (st) => {
+      for (let i = 0; i < 3; i++) st.ships.push({ id: 'x' + i, speedC: 0.05, cls: 'colony' });
+    }),
+    fieldState('2 colonies (hab .62 / .30)', (st) => {
+      const mk = (hab, pop) => {
+        st.stars.push({ id: st.stars.length, name: 'T', cls: 'G', x: 100, y: 0,
+          distLy: 8, hab, res: 1, haz: 1, world: 'rocky', surveyed: true });
+        SE.foundColony(st, null, st.stars[st.stars.length - 1], pop);
+      };
+      mk(0.62, 4000); mk(0.30, 4000);
+    }),
+    fieldState('a going concern (6 surveys, 3 ships, 2 colonies, Sol)', (st) => {
+      for (const s of SE.SOL_SITES) st.sol.sites[s.id] = SE.BALANCE.sol.sites[s.id].stages.length;
+      let n = 0;
+      for (const s of st.stars) { if (SE.starKnown(s) && s.id !== 0 && n < 6) { s.surveyed = true; n++; } }
+      SE.updateStarKnowledge(st, true);
+      for (let i = 0; i < 3; i++) st.ships.push({ id: 'x' + i, speedC: 0.05, cls: 'colony' });
+      const mk = (hab, pop) => {
+        st.stars.push({ id: st.stars.length, name: 'T', cls: 'G', x: 100, y: 0,
+          distLy: 8, hab, res: 1, haz: 1, world: 'rocky', surveyed: true });
+        SE.foundColony(st, null, st.stars[st.stars.length - 1], pop);
+      };
+      mk(0.62, 4000); mk(0.30, 4000);
+    }),
+  ];
+  table(fieldRows, [
+    { key: 'label', label: 'State of the programme' },
+    { key: 'survey', label: '🧭 survey/yr' }, { key: 'voyage', label: '🧪 voyage/yr' },
+    { key: 'settle', label: '🌱 settle/yr' },
+  ]);
+
+  header('THE WALL — years of evidence a frontier tier is commissioned with');
+  const wallStates = [
+    ['Sol only, nothing flown', fieldRows[1]],
+    ['a going concern', fieldRows[5]],
+  ];
+  const wallRows = [];
+  for (const t of SE.TECHS) {
+    if (!t.data || t.hidden) continue;
+    const kind = Object.keys(t.data)[0];
+    const amount = t.data[kind];
+    const row = { tech: `T${t.tier} ${t.name}`, kind: SE.fieldById[kind].icon, need: amount };
+    for (const [label, fr] of wallStates) {
+      const rate = parseFloat(fr[kind]);
+      row[label] = rate > 0 ? fmt(amount / rate, 0) + 'y' : '—';
+    }
+    wallRows.push(row);
+  }
+  table(wallRows.filter(r => r.tech.startsWith('T3') || r.tech.startsWith('T5')), [
+    { key: 'tech', label: 'Programme' }, { key: 'kind', label: 'Kind' },
+    { key: 'need', label: 'Needs' },
+    { key: 'Sol only, nothing flown', label: 'Sol only' },
+    { key: 'a going concern', label: 'Out there' },
+  ]);
+  console.log('(Tier 3 and tier 5 shown. Research points are unchanged by any of this — these are the');
+  console.log(' years spent WAITING FOR EVIDENCE before the programme can even be commissioned. The one-off');
+  console.log(` grants are the real accelerant: ${SE.BALANCE.knowledge.survey.onSurvey} per survey, ${SE.BALANCE.knowledge.settle.onLandfall} per landfall,`);
+  console.log(` ${SE.BALANCE.knowledge.voyage.perLyCrossed}/ly on every crossing that lands.)`);
+
+  // ---- 2 & 3. the forks, and whether the spine erases them ----
+  header('THE DOCTRINES — six permanent forks, and what ordinary research would have given anyway');
+  const full = SE.computeEffects(SE.techPath(5));
+  // THE YARDSTICK a fork and a found tech have to beat: everything ORDINARY
+  // research reaches — every non-fork, non-hidden tech in the game at once.
+  // It used to be the spine alone, which stopped meaning anything the moment
+  // Phase 8 moved telescope/signal/warning OFF the Communications spine onto
+  // parallel roads: a doctrine would have earned a ✓ for beating a number the
+  // spine no longer carried at all. "Beats the spine" was always shorthand
+  // for "beats what you could have had anyway" — this is that, literally.
+  const openRoad = SE.computeEffects(SE.TECHS.filter(t => !t.doctrine && !t.hidden).map(t => t.id));
+  const docRows = [];
+  for (const d of SE.DOCTRINES) {
+    for (const t of SE.doctrineTechs[d.id]) {
+      const keys = Object.keys(t.fx || {});
+      const gains = keys.map(k => {
+        // SUM/MULT keys STACK — they are never "beaten" by the spine, they
+        // are added to whatever else you hold. Only the MAX/MIN keys, where
+        // a later tier erases an earlier one, are worth comparing.
+        if (SE.TECH_FX_CLASS.sum.includes(k)) return `${k} +${t.fx[k]} (stacks)`;
+        if (SE.TECH_FX_CLASS.mult.includes(k)) return `${k} ×${t.fx[k]} (stacks)`;
+        const mine = t.fx[k];
+        const sp = openRoad[k];
+        const beaten = (k === 'consumption') ? mine < sp : mine > sp;
+        return `${k} ${mine}${beaten ? ' ✓' : ' (open road ' + fmt(sp, 2) + ')'}`;
+      }).join(', ');
+      const parts = SE.techUnlocks(t.id);
+      docRows.push({
+        fork: t === SE.doctrineTechs[d.id][0] ? `${d.icon} ${d.name}` : '',
+        road: t.name,
+        cost: SE.fmtNum(t.cost) + '🔬 ' + Object.entries(t.data || {}).map(([k, v]) => SE.fieldById[k].icon + v).join(''),
+        gains: gains || '—',
+        unlocks: parts.length ? parts.join(', ') : '—',
+      });
+    }
+    docRows.push({ fork: '', road: '', cost: '', gains: '', unlocks: '' });
+  }
+  docRows.pop();
+  table(docRows, [
+    { key: 'fork', label: 'Fork' }, { key: 'road', label: 'Road' },
+    { key: 'cost', label: 'Cost' }, { key: 'gains', label: 'fx (✓ = beats every non-fork tech in the game)' },
+    { key: 'unlocks', label: 'Unlocks' },
+  ]);
+  console.log('Every ✓ is a number no amount of ordinary research reaches. Every road with an unlock is a');
+  console.log('PART the other road never gets to build. That is what makes a fork a build and not a tax.');
+
+  header('SIDE TECHS NEVER STOP PAYING — the MULT/SUM keys, stacked along one road');
+  const stackRows = [];
+  for (const key of ['shipSpeed', 'hullIntegrity', 'colonyBuild', 'dataSurvey', 'dataVoyage', 'dataSettle', 'comfort']) {
+    const holders = SE.TECHS.filter(t => t.fx && t.fx[key] !== undefined);
+    const onRoad = holders.filter(t => !t.hidden && (!t.doctrine || SE.DOCTRINE_DEFAULT[t.doctrine] === t.id));
+    const isSum = key === 'comfort';
+    stackRows.push({
+      key, klass: isSum ? 'SUM' : 'MULT',
+      n: `${onRoad.length} of ${holders.length}`,
+      stack: isSum ? '+' + fmt(full[key], 0) : '×' + fmt(full[key], 3),
+      cap: key === 'shipSpeed' ? '×' + SE.BALANCE.ship.techSpeedMax
+        : isSum ? '+' + SE.BALANCE.ship.techComfortMax : '—',
+      tiers: onRoad.map(t => 'T' + t.tier).join(' '),
+    });
+  }
+  table(stackRows, [
+    { key: 'key', label: 'fx key' }, { key: 'klass', label: 'Class' },
+    { key: 'n', label: 'Techs on one road' }, { key: 'stack', label: 'Full stack' },
+    { key: 'cap', label: 'Capped at' }, { key: 'tiers', label: 'Tiers granting it' },
+  ]);
+  console.log('A tier-1 side tech is still in this product at tier 5. That is the whole reason the side');
+  console.log('techs are not on the MAX list the spine uses — MAX is what makes an early pick worthless.');
+
+  // ---- 4. what only the galaxy can teach ----
+  header('DISCOVERIES — the only door to the found techs');
+  const B = SE.BALANCE.discoveries;
+  const discRows = SE.DISCOVERIES.map(d => ({
+    trig: d.trigger, name: `${d.icon} ${d.name}`, w: d.w,
+    once: d.once ? 'once' : `every ${B.repeatCooldownYrs}y`,
+    need: d.need || '—',
+    pays: [Object.entries(d.data || {}).map(([k, v]) => SE.fieldById[k].icon + v).join(' '),
+      d.research ? '🔬' + d.research : ''].filter(Boolean).join(' '),
+    unlock: d.unlock ? SE.techById[d.unlock].name : '—',
+  }));
+  table(discRows, [
+    { key: 'trig', label: 'Trigger' }, { key: 'name', label: 'Finding' },
+    { key: 'w', label: 'Weight' }, { key: 'once', label: 'Repeats' },
+    { key: 'need', label: 'Needs' }, { key: 'pays', label: 'Pays' },
+    { key: 'unlock', label: 'Puts on the tree' },
+  ]);
+  console.log(`Chances: ${SE.fmtPct(B.chanceSurvey)} per survey · ${SE.fmtPct(B.chanceLandfall)} per landfall · `
+    + `${SE.fmtPct(B.chanceCrossing)} per crossing over ${B.crossingMinLy} ly · `
+    + `ambient ${B.ambientPerYr}/yr × sources (cap ${B.ambientSourceCap}).`);
+
+  header('THE FOUND TECHS — what they beat, and what nothing else reaches');
+  const foundRows = SE.TECHS.filter(t => t.hidden).map(t => {
+    const keys = Object.keys(t.fx || {});
+    return {
+      name: `${t.name} (${t.branch} T${t.tier})`,
+      cost: SE.fmtNum(t.cost) + '🔬 ' + Object.entries(t.data || {}).map(([k, v]) => SE.fieldById[k].icon + v).join(''),
+      fx: keys.map(k => {
+        if (SE.TECH_FX_CLASS.sum.includes(k) || SE.TECH_FX_CLASS.mult.includes(k)) return `${k} ${t.fx[k]} (stacks)`;
+        const beaten = (k === 'consumption') ? t.fx[k] < openRoad[k] : t.fx[k] > openRoad[k];
+        return `${k} ${t.fx[k]}${beaten ? ' ✓' : ''}`;
+      }).join(', '),
+      from: SE.DISCOVERIES.filter(d => d.unlock === t.id).map(d => d.icon + ' ' + d.name).join(', ') || '—',
+    };
+  });
+  table(foundRows, [
+    { key: 'name', label: 'Found tech' }, { key: 'cost', label: 'Cost' },
+    { key: 'fx', label: 'fx (✓ = beats every non-fork tech)' }, { key: 'from', label: 'Turned up by' },
+  ]);
+
+  // ---- the long run: does an active programme actually out-research a passive one? ----
+  header('TWO DIRECTORS, 250 YEARS — the same research income, different lives');
+  function livedRun(label, active) {
+    const st = SE.newGame(SEED);
+    // BOTH Directors get a fully developed Sol, so both have the same
+    // (large) research income and the theory side of the tree is never the
+    // binding constraint. The ONLY difference is whether anybody went
+    // anywhere — which is exactly what this table is about.
+    for (const s of SE.SOL_SITES) st.sol.sites[s.id] = SE.siteMaxLevel(s.id);
+    if (active) {
+      let n = 0;
+      for (const s of st.stars) { if (SE.starKnown(s) && s.id !== 0 && n < 5) { s.surveyed = true; n++; } }
+      SE.updateStarKnowledge(st, true);
+      st.stars.push({ id: st.stars.length, name: 'T', cls: 'G', x: 120, y: 0,
+        distLy: 9, hab: 0.55, res: 1, haz: 1, world: 'rocky', surveyed: true });
+      SE.foundColony(st, null, st.stars[st.stars.length - 1], 2000);
+      // Two probes permanently under way — enough shape for tickShips and
+      // tickComms to treat them as real, without any events firing.
+      for (let i = 0; i < 2; i++) {
+        st.ships.push({ id: 'v' + i, name: 'Probe ' + i, cls: 'probe', label: 'Survey Probe',
+          speedC: 0.05, destId: 1, fromX: 0, fromY: 0, colonists: 0, supplies: 0,
+          hull: 15, hullMax: 15, eventGuard: 0, consumptionMult: 1,
+          departYear: st.year, arriveYear: st.year + 5000 });
+      }
+    }
+    const marks = {};
+    runYears(st, 250, 0.5, (t) => {
+      // a plain generic Director: always commission the cheapest thing it CAN
+      if (!st.research.active.length) {
+        const next = SE.TECHS.filter(x => SE.canResearch(st, x)).sort((a, b) => a.cost - b.cost)[0];
+        if (next) SE.startResearch(st, next.id);
+      }
+      const r = Math.round(t);
+      if ([50, 100, 150, 200, 250].includes(r) && Math.abs(t - r) < 0.3) {
+        const f = SE.fieldPools(st);
+        marks[r] = {
+          done: st.researched.length,
+          blocked: SE.TECHS.filter(x => SE.techBlockedByData(st, x)).length,
+          pools: `${Math.round(f.survey)}/${Math.round(f.voyage)}/${Math.round(f.settle)}`,
+        };
+      }
+    });
+    return { label, marks, found: SE.discoveriesFound(st), hidden: (st.techFound || []).length };
+  }
+  const passive = livedRun('never left Sol', false);
+  const activeR = livedRun('5 surveys, 1 colony, 2 ships', true);
+  const runRows = [];
+  for (const yr of [50, 100, 150, 200, 250]) {
+    runRows.push({
+      yr: 'yr ' + yr,
+      pDone: passive.marks[yr] ? passive.marks[yr].done : '—',
+      pBlock: passive.marks[yr] ? passive.marks[yr].blocked : '—',
+      pPool: passive.marks[yr] ? passive.marks[yr].pools : '—',
+      aDone: activeR.marks[yr] ? activeR.marks[yr].done : '—',
+      aBlock: activeR.marks[yr] ? activeR.marks[yr].blocked : '—',
+      aPool: activeR.marks[yr] ? activeR.marks[yr].pools : '—',
+    });
+  }
+  table(runRows, [
+    { key: 'yr', label: '' },
+    { key: 'pDone', label: 'Sol: done' }, { key: 'pBlock', label: 'Sol: BLOCKED' }, { key: 'pPool', label: 'Sol: 🧭/🧪/🌱' },
+    { key: 'aDone', label: 'Out: done' }, { key: 'aBlock', label: 'Out: BLOCKED' }, { key: 'aPool', label: 'Out: 🧭/🧪/🌱' },
+  ]);
+  console.log(`Discoveries: ${passive.found} at home vs ${activeR.found} out there · found techs ${passive.hidden} vs ${activeR.hidden}.`);
+  console.log('"BLOCKED" is techs whose PREREQUISITES ARE MET and which still cannot be commissioned,');
+  console.log('because the evidence does not exist. That column is the whole phase: research points buy');
+  console.log('theory, and there has never been a way to buy having been somewhere.');
+}
+
+// ---------- REPORT: what a tech CARD actually says ----------
+// The Archive was the only construction system in the game rendering its
+// effects from an English sentence a human typed by hand, which is why its
+// cards could not be read. This report is the guard against that coming
+// back: it prints, for every tech, exactly the lines the player is shown —
+// rendered from `fx` (SE.techEffects) and from unlock data
+// (SE.techUnlockDetails) and from NOWHERE else — and fails loudly on a tech
+// whose entire payload is invisible.
+//
+// It takes NO RNG draw and runs no simulation: it is a catalogue of static
+// data, so it can sit anywhere in the file without shifting the shared
+// stream. It is last by convention (CLAUDE.md golden rule 2).
+function reportArchive() {
+  header('WHAT THE CARD SAYS — every tech, as the player is shown it');
+
+  const rows = [];
+  const silent = [], missing = [], numeric = [];
+  for (const t of SE.TECHS) {
+    const fxLines = SE.techEffects(t);
+    const unlocks = SE.techUnlockDetails(t.id);
+    for (const e of fxLines) if (e.icon === '❓') missing.push(`${t.id}: ${e.text}`);
+    // THE INVARIANT (CLAUDE.md): a tech desc carries flavour, never a number.
+    // If a value is not rendered from fx or from an unlock's own data, it is
+    // not real — and a hand-typed one WILL drift out of sync with the data.
+    if (/[0-9]|×|%/.test(t.desc)) numeric.push(`${t.id}: ${t.desc}`);
+    if (!fxLines.length && !unlocks.length) silent.push(t.id);
+    rows.push({
+      tech: `${t.spine ? '▌' : t.hidden ? '✨' : t.doctrine ? '⚖' : '·'} ${t.name}`,
+      br: `${t.branch.slice(0, 4)}${t.tier}`,
+      gives: fxLines.length ? fxLines.map(e => `${e.icon} ${e.text}`).join(' · ') : '—',
+      opens: unlocks.length ? `${unlocks.length}` : '—',
+    });
+  }
+  table(rows, [
+    { key: 'tech', label: '▌spine ·side ⚖fork ✨found' },
+    { key: 'br', label: 'Br/T' },
+    { key: 'gives', label: 'GIVES YOU (rendered from fx — never from the prose)' },
+    { key: 'opens', label: '🔓' },
+  ]);
+
+  header('WHAT IT OPENS — the payload a card used to render as a bare NAME');
+  const uRows = [];
+  for (const t of SE.TECHS) {
+    const unlocks = SE.techUnlockDetails(t.id);
+    unlocks.forEach((u, i) => uRows.push({
+      tech: i === 0 ? t.name : '',
+      what: `${u.icon} ${u.name}`,
+      slot: u.slot,
+      meta: u.meta,
+      effect: u.effect || '—',
+    }));
+  }
+  table(uRows, [
+    { key: 'tech', label: 'Tech' }, { key: 'what', label: 'Unlocks' },
+    { key: 'slot', label: 'Slot' }, { key: 'meta', label: 'Fit / cost' },
+    { key: 'effect', label: 'What it does' },
+  ]);
+  console.log('Every one of these lines is generated from the PART\'s own data (SE.modFxLabel, ship.js)');
+  console.log('or the STAGE\'s own fx. Nothing here was typed by hand, so nothing here can drift.');
+  const sites = uRows.filter(r => /stage \d/.test(r.meta)).length;
+  console.log(`\n${sites} of these are Sol site / Deep Space Works stages — payload the card used to hide entirely.`);
+
+  header('THE GUARD — a tech whose payload the player cannot see is a BUG');
+  const checks = [
+    { name: 'fx keys with no label in SE.techFxLabel', list: missing },
+    { name: 'descriptions carrying a hand-typed number', list: numeric },
+    { name: 'techs with NO fx and NO unlock (nothing to show at all)', list: silent },
+  ];
+  for (const c of checks) {
+    console.log(`${c.list.length === 0 ? '✓' : '✗'} ${c.name}: ${c.list.length}`);
+    for (const s of c.list) console.log(`    ${s}`);
+  }
+  const oneLiner = SE.TECHS.filter(t =>
+    SE.techEffects(t).length + SE.techUnlockDetails(t.id).length === 1).length;
+  console.log(`\nOne tech, one promise: ${oneLiner} of ${SE.TECHS.length} techs carry exactly one payload line.`);
+  console.log('Doctrines are deliberately exempt — a fork must be a BUILD, not a number, so the six');
+  console.log('forked techs carry a package. Everything else should be readable in one breath.');
+}
+
+
+// ============================================================
+// PARALLEL PROGRAMMES & THE ROAD  (Phase 8 backlog)
+// ============================================================
+// Two additions to the Archive that share one piece of state:
+//
+//   FRONTS  research used to be one programme at a time. It still is until
+//           the capacity is BUILT — `programmes` is a SUM fx neutral at 0,
+//           so slotsBase 1 is what every table above was measured at. Extra
+//           fronts are TAXED: each costs `parallelTax` of the TOTAL output
+//           and the remainder is split evenly, so two roads at once always
+//           land later than two roads in a row. Breadth buys you not having
+//           to guess the order — never speed.
+//
+//   THE ROAD  a queue. SE.techRoadTo returns the prerequisite chain; the
+//           queue feeds free fronts as they open. It will NOT commit a
+//           doctrine: a fork is the one research decision the game asks for
+//           out loud, so the road parks there and waits to be asked.
+//
+// Everything here is RNG-free (SE.tickResearch, SE.startResearch and the
+// queue take no draw), and it is appended LAST regardless.
+function reportProgrammes() {
+  const B = SE.BALANCE.research;
+
+  header('THE TAX — what a second front actually costs');
+  console.log('Total output at n fronts = 1 − parallelTax × (n−1), split evenly. n=1 is ×1.00 EXACTLY,');
+  console.log('which is the whole reason every pacing table above is byte-identical to pre-Phase-8.');
+  const taxRows = [];
+  for (let n = 1; n <= B.slotsMax; n++) {
+    const eff = SE.researchParallelEff(n);
+    taxRows.push({
+      n: n + (n === 1 ? ' front' : ' fronts'),
+      eff: '×' + fmt(eff, 2),
+      each: fmt(100 * eff / n, 1) + '%',
+      lost: fmt(100 * (1 - eff), 1) + '%',
+    });
+  }
+  table(taxRows, [
+    { key: 'n', label: 'Under way' }, { key: 'eff', label: 'Total output' },
+    { key: 'each', label: 'Each front gets' }, { key: 'lost', label: 'Burned on overhead' },
+  ]);
+
+  header('SERIAL vs PARALLEL — the same two programmes, the same income');
+  console.log('200 research/yr, two ~5,000-point programmes. Serial lands the first in half the time;');
+  console.log('parallel lands BOTH later than serial lands both. That is the trade, stated plainly.');
+  const twoRun = (fronts) => {
+    const st = SE.newGame(SEED);
+    const ids = ['struct4', 'prop4'];
+    // Drive tickResearch directly: no SE.tick, so no RNG draw and no economy.
+    st.research.active = fronts === 1 ? [ids[0]] : ids.slice();
+    const done = {};
+    for (let y = 1; y <= 400; y++) {
+      SE.tickResearch(st, 200);
+      for (const id of ids) if (!done[id] && st.researched.includes(id)) done[id] = y;
+      if (fronts === 1 && done[ids[0]] && !done[ids[1]] && !st.research.active.length) {
+        st.research.active = [ids[1]];
+      }
+      if (done[ids[0]] && done[ids[1]]) break;
+    }
+    return { first: done[ids[0]], both: Math.max(done[ids[0]] || 0, done[ids[1]] || 0) };
+  };
+  const ser = twoRun(1), par = twoRun(2);
+  table([
+    { how: 'Serial — one front, then the other', first: ser.first + ' yrs', both: ser.both + ' yrs' },
+    { how: 'Parallel — both fronts at once', first: par.first + ' yrs', both: par.both + ' yrs' },
+  ], [
+    { key: 'how', label: 'How it was run' },
+    { key: 'first', label: 'First programme lands' },
+    { key: 'both', label: 'Both landed' },
+  ]);
+  console.log('Nanofactory Yards costs ' + SE.fmtNum(SE.techById.struct4.cost) + '🔬 and Beamed-Core Engines '
+    + SE.fmtNum(SE.techById.prop4.cost) + '🔬. Parallel is ' + (par.both - ser.both) + ' years later on BOTH, and '
+    + (par.first - ser.first) + ' years later on the first.');
+
+  header('WHERE THE FRONTS COME FROM — capacity is a thing you BUILT');
+  const slotRows = [{ src: '— a fresh game', fronts: B.slotsBase, how: 'BALANCE.research.slotsBase' }];
+  for (const t of SE.TECHS) {
+    if (!t.fx || !t.fx.programmes) continue;
+    slotRows.push({ src: '🔬 ' + t.name + ' (' + t.branch + ' T' + t.tier + ')',
+      fronts: '+' + t.fx.programmes, how: 'tech fx, SUM' });
+  }
+  for (const stn of SE.STATIONS) {
+    const stages = (SE.BALANCE.works.types[stn.id] || {}).stages || [];
+    stages.forEach((sg, i) => {
+      if (!sg.fx || !sg.fx.programmes) return;
+      slotRows.push({ src: stn.icon + ' ' + stn.name + ' — ' + stn.stages[i],
+        fronts: '+' + sg.fx.programmes, how: 'station fx, SUM per station built' });
+    });
+  }
+  table(slotRows, [
+    { key: 'src', label: 'Source' }, { key: 'fronts', label: 'Fronts' }, { key: 'how', label: 'Aggregation' },
+  ]);
+  console.log('Capped at ' + B.slotsMax + ' — every star could carry a Research Station, so the sum needs a ceiling.');
+  const allTech = SE.computeEffects(SE.techPath(5));
+  console.log('One road through all tech reaches +' + allTech.programmes + ' from research alone.');
+
+  header('THE ROAD — SE.techRoadTo, and where it refuses to go');
+  const road = SE.newGame(SEED);
+  const targets = ['struct5', 'com5', 'obs5', 'sig5', 'com_eye', 'prop5', 'hab5'];
+  const roadRows = targets.map(id => {
+    const chain = SE.techRoadTo(road, id);
+    const forks = chain.filter(x => SE.techById[x].doctrine);
+    return {
+      target: SE.techById[id].name,
+      n: chain.length,
+      cost: SE.fmtNum(chain.reduce((a, x) => a + SE.techById[x].cost, 0)) + '🔬',
+      data: SE.FIELDS.map(f => {
+        const tot = chain.reduce((a, x) => a + ((SE.techById[x].data || {})[f.id] || 0), 0);
+        return tot ? f.icon + SE.fmtNum(tot) : '';
+      }).filter(Boolean).join(' ') || '—',
+      forks: forks.length ? forks.map(x => SE.techById[x].name).join(', ') : '—',
+    };
+  });
+  table(roadRows, [
+    { key: 'target', label: 'Queue the road to…' }, { key: 'n', label: 'Steps' },
+    { key: 'cost', label: 'Theory' }, { key: 'data', label: 'Evidence' },
+    { key: 'forks', label: 'Forks crossed (the road STOPS here)' },
+  ]);
+
+  header('THE ROAD, WALKED — 300 research/yr, no player input after the button');
+  const walk = SE.newGame(SEED);
+  walk.field = { survey: 9999, voyage: 9999, settle: 9999 };  // evidence is not what is under test
+  const chain = SE.techRoadTo(walk, 'com_eye');              // crosses The Great Antenna
+  SE.queueResearch(walk, chain);
+  const log = [];
+  let stalledAt = null;
+  for (let y = 1; y <= 300; y++) {
+    const before = walk.researched.length;
+    SE.tickResearch(walk, 300);
+    for (const id of walk.researched.slice(before)) log.push({ yr: y, what: SE.techById[id].name });
+    if (walk.research.queueStalled && !stalledAt) stalledAt = y;
+    if (!walk.research.queue.length && !walk.research.active.length) break;
+  }
+  table(log.map(l => ({ yr: 'yr ' + l.yr, what: l.what })), [
+    { key: 'yr', label: 'Landed' }, { key: 'what', label: 'Programme' },
+  ]);
+  const stall = walk.research.queueStalled;
+  console.log('Queued ' + chain.length + ' programmes with one click; ' + walk.researched.length + ' landed unattended.');
+  console.log(stall
+    ? 'The road then STOPPED at ' + SE.techById[stall].name + ' (year ' + stalledAt + ') — a doctrine, and an\n'
+      + 'autopilot never answers a fork. It waits there, in plain sight, until the Director says so.'
+    : '✗ THE ROAD COMMITTED A DOCTRINE UNASKED — that is a bug.');
+
+  header('THE GUARD — one front must be arithmetically the old game');
+  const neutral = SE.computeEffects([]);
+  const solo = SE.newGame(SEED);
+  const guards = [
+    { name: '`programmes` is neutral at 0 with nothing researched', ok: neutral.programmes === 0 },
+    { name: 'a fresh game has exactly one front', ok: SE.researchSlots(solo) === 1 },
+    { name: 'the one-front tax is exactly ×1', ok: SE.researchParallelEff(1) === 1 },
+    { name: 'a fresh game has an empty road', ok: (solo.research.queue || []).length === 0 },
+    { name: 'no tech grants a front before tier 3', ok: !SE.TECHS.some(t => t.fx && t.fx.programmes && t.tier < 3) },
+    { name: 'the road never contains an already-researched programme',
+      ok: SE.techRoadTo(solo, 'com5').every(id => !solo.researched.includes(id)) },
+  ];
+  for (const g of guards) console.log((g.ok ? '✓ ' : '✗ ') + g.name);
+}
+
 // ---------- main ----------
 const which = argv.find(a => !a.startsWith('--') && !/^\d+$/.test(a)) || 'all';
 console.log(`SpaceExpander headless harness — seed ${SEED}`);
@@ -1680,4 +2238,7 @@ if (which === 'all' || which === 'autodirectives') reportAutoDirectives();
 if (which === 'all' || which === 'sol') reportSol();
 if (which === 'all' || which === 'stations') reportStations();
 if (which === 'all' || which === 'comms') reportComms();
+if (which === 'all' || which === 'tech') reportTech();
+if (which === 'all' || which === 'archive') reportArchive();
+if (which === 'all' || which === 'programmes') reportProgrammes();
 console.log('');

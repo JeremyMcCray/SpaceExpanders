@@ -36,7 +36,31 @@
       prodModifier: 1,       // temporary event modifier
       prodModifierUntil: 0,
       researched: [],
-      research: { activeId: null, progress: 0, progressFor: null, banked: {}, stockpile: 0 },
+      research: {
+        // The programmes under way. One front at the start and one front
+        // forever unless the Archive's capacity is BUILT (SE.researchSlots),
+        // so a game that never buys breadth runs the single stream every
+        // pacing table in the harness was measured against.
+        active: [],
+        // Points spent per tech id — for the fronts under way AND for
+        // anything ever set aside. Progress is never lost, only parked.
+        banked: {},
+        // THE ROAD: ids to start as fronts free up (SE.techRoadTo feeds it).
+        // It is a queue, not an autopilot — it parks at a doctrine fork.
+        queue: [], queueStalled: null,
+        stockpile: 0,
+        // Techs whose FIELD DATA has been paid (js/tech.js). Charged once,
+        // ever; never refunded; and for a doctrine tech this is the record
+        // of the road taken, which is why it binds the fork.
+        commissioned: {} },
+      // Evidence, as opposed to theory. Three pools, each filled by a
+      // different half of the game (js/tech.js SE.fieldRates). Empty at the
+      // start because nothing has happened yet.
+      field: SE.newFieldPools(),
+      // Hidden techs a discovery has turned up — not on the tree until then.
+      techFound: [],
+      // What the galaxy has taught us by accident (js/discoveries.js).
+      discoveries: SE.newDiscoveryState(),
       ships: [],
       buildQueue: [],
       colonies: [],
@@ -175,6 +199,13 @@
     // The horizon can move without anything arriving anywhere — a finished
     // Communications tech widens every vantage point at once. RNG-free.
     SE.updateStarKnowledge(state);
+    // Field data: the evidence the frontier tiers of the Archive are
+    // commissioned with. Pure arithmetic over the world as it now stands —
+    // takes no RNG draw, ever.
+    SE.tickField(state, dt);
+    // …and the things nobody set out to learn. Takes NO draw at all until
+    // something has been surveyed or settled (js/discoveries.js).
+    SE.tickDiscoveries(state, dt);
     SE.tickHistory(state);
   };
 

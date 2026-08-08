@@ -35,7 +35,7 @@
   //   (a voyage's path, a colony's orbit, a vantage point) and answered with
   //   the BEST station in range. Adding a key means adding it to exactly one
   //   of these three lists and to SE.stationFxLabel.
-  const FX_SUM = ['materials', 'supplies', 'research', 'pop', 'slipway'];
+  const FX_SUM = ['materials', 'supplies', 'research', 'pop', 'slipway', 'programmes'];
   const FX_MULT = ['works', 'yard'];
   const FX_SPATIAL = ['lane', 'guard', 'deliver', 'watch', 'link', 'relay'];
 
@@ -97,7 +97,7 @@
   // multiplied ones are folded in the same pass so the global aggregate can
   // just walk systems.
   SE.stationFxAt = function (state, starId) {
-    const fx = { materials: 0, supplies: 0, research: 0, pop: 0, slipway: 0,
+    const fx = { materials: 0, supplies: 0, research: 0, pop: 0, slipway: 0, programmes: 0,
       works: 1, yard: 1, lane: 1, guard: 0, deliver: 1, watch: 0, link: 0, relay: 1 };
     const at = SE.starStations(state, starId);
     for (const typeId in at) {
@@ -114,7 +114,8 @@
   // — asking "how much lane boost does the galaxy have" is a category error.
   SE.worksFx = function (state) {
     const fx = { materials: NEUTRAL_SUM, supplies: NEUTRAL_SUM, research: NEUTRAL_SUM,
-      pop: NEUTRAL_SUM, slipway: NEUTRAL_SUM, works: NEUTRAL_MULT, yard: NEUTRAL_MULT };
+      pop: NEUTRAL_SUM, slipway: NEUTRAL_SUM, programmes: NEUTRAL_SUM,
+      works: NEUTRAL_MULT, yard: NEUTRAL_MULT };
     const built = SE.worksState(state).built;
     for (const starId in built) {
       const at = built[starId];
@@ -395,6 +396,7 @@
       case 'research':  return `🔬 +${SE.fmtNum(val)} research/yr`;
       case 'pop':       return `👥 ${SE.fmtNum(val)} living there`;
       case 'slipway':   return `🔨 +${val} Earth slipway${val === 1 ? '' : 's'}`;
+      case 'programmes': return `🧵 +${val} research programme${val === 1 ? '' : 's'} at once`;
       case 'works':     return `🏗️ deep-space construction ×${val.toFixed(2)}`;
       case 'yard':      return `🔨 ship construction ×${val.toFixed(2)}`;
       case 'lane':      return `⌁ passing ships ×${val.toFixed(2)} speed`;

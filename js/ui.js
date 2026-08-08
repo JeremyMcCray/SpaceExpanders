@@ -243,6 +243,20 @@
       + ' · drag to change · − / = to nudge · 1–5 for the detents · hold Shift to ignore them';
   }
 
+  // Which of the fronts under way is nearest to landing. The top bar has room
+  // for exactly one name, so it shows the next thing that will actually
+  // finish rather than whichever front was started first.
+  function leadFront(fronts) {
+    let best = null, bestFrac = -1;
+    for (const id of fronts) {
+      const t = SE.techById[id];
+      if (!t) continue;
+      const frac = SE.researchProgress(state, id) / t.cost;
+      if (frac > bestFrac) { bestFrac = frac; best = id; }
+    }
+    return best;
+  }
+
   UI.renderTopBar = function () {
     const rates = SE.earthRates(state);
     const paused = state.paused;
@@ -268,14 +282,24 @@
     syncSpeedControls();
 
     const rb = el('btn-research');
-    const active = state.research.activeId ? SE.techById[state.research.activeId] : null;
-    if (active) {
-      const pct = SE.clamp(state.research.progress / active.cost, 0, 1);
-      const eta = rates.research > 0 ? (active.cost - state.research.progress) / rates.research : Infinity;
+    // The button shows the front CLOSEST TO LANDING, which with one slot is
+    // simply the one active programme. Everything else the Archive holds.
+    const fronts = SE.activeResearch(state);
+    const lead = leadFront(fronts);
+    if (lead) {
+      const t = SE.techById[lead];
+      const banked = SE.researchProgress(state, lead);
+      const share = rates.research * SE.researchParallelEff(fronts.length) / fronts.length;
+      const pct = SE.clamp(banked / t.cost, 0, 1);
+      const eta = share > 0 ? (t.cost - banked) / share : Infinity;
+      const q = (state.research.queue || []).length;
       rb.classList.remove('idle');
-      rb.title = `${active.name} — ${SE.fmtNum(state.research.progress)} / ${SE.fmtNum(active.cost)}, ~${isFinite(eta) ? SE.fmtDur(eta) : '—'} remaining. Open the Research Archive — T`;
-      rb.innerHTML = `<span class="rb-label">🔬 Researching</span>
-        <span class="rb-name">${active.name}</span>
+      rb.title = `${t.name} — ${SE.fmtNum(banked)} / ${SE.fmtNum(t.cost)}, ~${isFinite(eta) ? SE.fmtDur(eta) : '—'} remaining.`
+        + (fronts.length > 1 ? `\n${fronts.length} programmes under way, each taking ${SE.fmtNum(share)}/yr of the ${SE.fmtNum(rates.research)}/yr output.` : '')
+        + (q ? `\n${q} more queued on the road.` : '')
+        + `\nOpen the Research Archive — T`;
+      rb.innerHTML = `<span class="rb-label">🔬 Researching${fronts.length > 1 ? ` <span class="rb-n">×${fronts.length}</span>` : ''}</span>
+        <span class="rb-name">${t.name}${fronts.length > 1 ? ` +${fronts.length - 1}` : ''}</span>
         <div class="rb-bar"><div style="width:${pct * 100}%"></div></div>`;
     } else {
       rb.classList.add('idle');
@@ -331,7 +355,8 @@
   function solPanel() {
     const rates = SE.earthRates(state);
     const r = state.research;
-    const active = r.activeId ? SE.techById[r.activeId] : null;
+    const fronts = SE.activeResearch(state);
+    const slots = SE.researchSlots(state);
     const mod = state.year < state.prodModifierUntil ? state.prodModifier : 1;
     // The chart, as Earth knows it: how far the instruments reach, how much
     // of the sky that has actually put on the map, and how little of THAT
@@ -352,9 +377,16 @@
       ${solBlock()}
       ${worksBlock()}
       <hr>
-      <div><b>Research:</b> ${active
-        ? `${active.name} ${bar(r.progress / active.cost)}`
-        : `<span class="muted">None</span> <button class="mini" data-act="open-research">🔬 choose</button>`}</div>
+      <div><b>Research:</b> <span class="muted small">${fronts.length}/${slots} front${slots === 1 ? '' : 's'}${
+        fronts.length > 1 ? ` · ×${SE.researchParallelEff(fronts.length).toFixed(2)} total output` : ''}</span></div>
+      ${fronts.length
+        ? fronts.map(id => {
+            const t = SE.techById[id];
+            return `<div class="small">${SE.escapeHtml(t.name)} ${bar(SE.researchProgress(state, id) / t.cost)}</div>`;
+          }).join('')
+        : `<div class="small"><span class="muted">None</span> <button class="mini" data-act="open-research">🔬 choose</button></div>`}
+      ${(r.queue || []).length ? `<div class="small muted">⏩ ${r.queue.length} more queued on the road${
+        r.queueStalled ? ` — waiting on ${SE.escapeHtml((SE.techById[r.queueStalled] || {}).name || r.queueStalled)}` : ''}</div>` : ''}
       <hr>
       <div><b>🏗️ Orbital Shipyard — level ${state.shipyard}</b>
         <span class="muted small">(max ${state.effects.yardMax}${state.shipyard >= state.effects.yardMax ? ', Structures tech to raise' : ''})</span></div>
@@ -1482,21 +1514,40 @@
   // =====================================================
   // RESEARCH ARCHIVE — full-screen tech tree
   // =====================================================
-  // Columns are branches, rows are tiers; prerequisite edges (including
-  // cross-branch links) are drawn as an SVG underlay. Rendered fully on
-  // open and whenever research state changes; between changes only the
-  // active card's progress gauge and the header readouts are touched, so
-  // hover states and scroll position survive the sim ticking underneath.
+  // Two surfaces, and the split is the whole design:
+  //
+  //   THE GRID is navigation. Columns are branches, rows are tiers, and a
+  //   TILE carries only what you need to choose one: its name, at most two
+  //   effect chips, and its state. It never carries prose.
+  //
+  //   THE RAIL is the answer. Selecting a tile fills it with everything the
+  //   tile dropped — the flavour, every effect rendered from `fx` WITH ITS
+  //   AGGREGATION ("adds" vs "a later tier replaces this"), every part and
+  //   every Sol/Works stage it opens with that thing's own stats, the
+  //   prerequisites, the evidence bill, and the commit button.
+  //
+  // NOTHING in either surface is a hand-typed number. Effects come from
+  // SE.techFxLabel and unlocks from SE.techUnlockDetails (js/tech.js), which
+  // is what stops a card from drifting away from the data it describes. The
+  // harness `archive` report prints exactly these lines and fails on a tech
+  // whose payload the player cannot see.
+  //
+  // Rendered fully on open and whenever research state changes; between
+  // changes only the active tile's gauge and the header readouts are
+  // touched, so selection and scroll survive the sim ticking underneath.
   let techScreenOpen = false;
   let techScreenSig = '';
+  let techSel = null;        // tech id shown in the rail
+  let techView = 'avail';    // 'avail' | 'all' | a branch name
+  let techSearch = '';       // lower-cased query; overrides the view filter
 
   const BRANCH_BLURBS = {
-    Propulsion: 'Drives — how fast ships cross the void',
-    Structures: 'Hulls, shipyard levels, slipways',
-    Habitation: 'Habitats — comfort for the generations aboard',
+    Propulsion: 'Drives, and every doctrine that shaves a decade off a crossing',
+    Structures: 'Hulls, shipyard levels, slipways, colony construction',
+    Habitation: 'How many souls per hull — and how whole they arrive',
     Biotech: 'Colony food & habitability — the road to independence',
-    Industry: 'Production for Earth and colonies',
-    Communications: 'Science output, colony feedback, mishap warnings',
+    Industry: 'What the programme can afford to build',
+    Communications: 'Science, the chart, and how old the news is',
   };
   const TIER_NUMERALS = ['I', 'II', 'III', 'IV', 'V'];
 
@@ -1515,125 +1566,563 @@
     if (techScreenOpen) UI.closeTechScreen(); else UI.openTechScreen();
   };
 
+  // The signature is what decides whether the whole screen re-renders. It
+  // has to include everything that can change a TILE'S STATE, which since
+  // Phase 7 includes field data crossing a commissioning threshold and a
+  // discovery putting a new node on the tree.
   function techSignature() {
-    return state.researched.length + ':' + (state.research.activeId || '');
+    let avail = 0, blocked = 0;
+    for (const t of SE.TECHS) {
+      if (!SE.techVisible(state, t)) continue;
+      if (SE.canResearch(state, t)) avail++;
+      else if (SE.techBlockedByData(state, t)) blocked++;
+    }
+    const r = state.research;
+    return [state.researched.length, r.active.join(','), r.queue.join(','),
+      r.queueStalled || '', SE.researchSlots(state),
+      (state.techFound || []).length, avail, blocked,
+      Object.keys(r.commissioned || {}).length].join(':');
+  }
+
+  // One tech's state, computed once and used by both surfaces.
+  function techState(t) {
+    if (state.researched.includes(t.id)) return 'done';
+    if (state.research.active.includes(t.id)) return 'active';
+    if (SE.techForeclosed(state, t)) return 'lost';
+    // On the road but not yet started — it outranks 'avail' because what the
+    // player needs to see is that it is already spoken for.
+    if ((state.research.queue || []).includes(t.id)) return 'queued';
+    if (SE.canResearch(state, t)) return 'avail';
+    if (SE.techBlockedByData(state, t)) return 'needdata';
+    return 'locked';
+  }
+
+  // The three evidence gauges. These are the half of the Archive that the
+  // labs cannot produce, so they read as what they are: a summary of what
+  // the programme has actually been doing.
+  function fieldGaugesHtml() {
+    const pools = SE.fieldPools(state);
+    const rates = SE.fieldRates(state);
+    return SE.FIELDS.map(f => `<span class="ts-field" title="${SE.escapeHtml(f.name)} — ${SE.escapeHtml(f.blurb)}.&#10;&#10;${SE.escapeHtml(f.desc)}">
+        <span class="ts-field-icon">${f.icon}</span>
+        <span class="mono ts-field-n">${SE.fmtNum(pools[f.id] || 0)}</span>
+        <span class="muted ts-field-r">+${(rates[f.id] || 0).toFixed(2)}/yr</span>
+      </span>`).join('');
+  }
+
+  // The share one front gets, and what the split is costing. With a single
+  // front (the default, and the whole early game) the tax term is ×1.00 and
+  // the line reads exactly as it always did.
+  function frontShare(rates) {
+    const n = SE.activeResearch(state).length;
+    if (!n) return rates.research;
+    return rates.research * SE.researchParallelEff(n) / n;
   }
 
   function techHeaderStatsHtml(rates) {
     const r = state.research;
-    const cap = SE.BALANCE.research.stockpileCap;
+    const cap = SE.researchStockpileCap(state);
+    const slots = SE.researchSlots(state);
+    const share = frontShare(rates);
     let status;
-    if (r.activeId) {
-      const t = SE.techById[r.activeId];
-      const eta = rates.research > 0 ? (t.cost - r.progress) / rates.research : Infinity;
-      status = `Researching <b>${t.name}</b> · <span class="mono">${SE.fmtNum(r.progress)} / ${SE.fmtNum(t.cost)}</span> · ~${isFinite(eta) ? SE.fmtDur(eta) : '—'}`;
+    if (r.active.length) {
+      status = r.active.map(id => {
+        const t = SE.techById[id];
+        const banked = SE.researchProgress(state, id);
+        const eta = share > 0 ? (t.cost - banked) / share : Infinity;
+        return `<span class="ts-front"><b>${SE.escapeHtml(t.name)}</b>
+          <span class="mono">${SE.fmtNum(banked)}/${SE.fmtNum(t.cost)}</span>
+          <span class="muted">~${isFinite(eta) ? SE.fmtDur(eta) : '—'}</span></span>`;
+      }).join('');
     } else {
-      status = `<span class="warn">No active research — output banks into a stockpile (${SE.fmtNum(r.stockpile || 0)} / ${SE.fmtNum(cap)}), then is wasted.</span>`;
+      status = `<span class="warn">No active programme — output banks into a stockpile (${SE.fmtNum(r.stockpile || 0)} / ${SE.fmtNum(cap)}), then is wasted.</span>`;
     }
+    // Breadth is a thing you BUILT, and it is taxed — say both, always, or a
+    // player who unlocks a second front never learns what it cost them.
+    const slotTitle = `The Archive can run ${slots} programme${slots === 1 ? '' : 's'} at once`
+      + (slots < SE.BALANCE.research.slotsMax ? ` (up to ${SE.BALANCE.research.slotsMax}, bought with the Communications spine and Research Stations)` : '')
+      + `.&#10;Each extra front costs ${Math.round(SE.BALANCE.research.parallelTax * 100)}% of the TOTAL output, and what is left is split evenly — two roads at once always land later than two roads in a row.`;
+    const slotChip = `<span class="ts-slots" title="${slotTitle}">🧵 ${r.active.length}/${slots}${
+      r.active.length > 1 ? ` <span class="warn">×${SE.researchParallelEff(r.active.length).toFixed(2)}</span>` : ''}</span>`;
+
     return `<span class="mono">${SE.fmtNum(rates.research)}/yr</span>
       <span class="muted small">(${SE.fmtNum(rates.colonyResearch)}/yr from colonies)</span>
+      ${slotChip}
       <span class="ts-sep"></span><span id="ts-status">${status}</span>`;
   }
 
-  function techCardHtml(t, rates) {
-    const r = state.research;
-    const done = state.researched.includes(t.id);
-    const active = r.activeId === t.id;
-    const avail = !done && SE.canResearch(state, t);
-    const unlocks = SE.techUnlocks(t.id);
-    const banked = (active ? r.progress : r.banked[t.id]) || 0;
-    const eta = rates.research > 0 ? (t.cost - banked) / rates.research : Infinity;
-    const cls = done ? 'done' : active ? 'active' : avail ? 'avail' : 'locked';
+  // ---------- the road ----------
+  // The queue is shown as a strip under the header because it is a standing
+  // commitment, not a property of whatever tile happens to be selected.
+  function techQueueHtml() {
+    const q = state.research.queue || [];
+    if (!q.length) return '';
+    const stalled = state.research.queueStalled;
+    const items = q.map((id, i) => {
+      const t = SE.techById[id] || { name: id };
+      const isStall = stalled === id;
+      return `<span class="ts-q${isStall ? ' stalled' : ''}" title="${isStall
+        ? 'The road stops here — this is a doctrine, and a fork is never committed for you'
+        : 'Queued: it starts as soon as a front frees up'}">
+        <span class="ts-q-n">${i + 1}</span>${SE.escapeHtml(t.name)}
+        <button class="ts-q-x" data-unqueue="${id}" title="Take it off the road">✕</button></span>`;
+    }).join('');
+    return `<div id="ts-queue">
+      <span class="ts-q-label" title="Programmes waiting for a free front, in order. The road never commits a doctrine — it parks at the fork and waits to be asked.">⏩ The road</span>
+      ${items}
+      <button class="ts-q-clear" id="ts-q-clear" title="Clear the whole road">clear</button>
+    </div>`;
+  }
 
-    const reqHtml = (t.req || []).length
-      ? `<div class="ts-reqs">${t.req.map(id => {
-          const met = state.researched.includes(id);
-          const rt = SE.techById[id] || { name: id, branch: '' };
-          const cross = rt.branch !== t.branch ? ' cross' : '';
-          return `<span class="ts-req ${met ? 'met' : 'unmet'}${cross}">${met ? '✓' : '○'} ${rt.name}</span>`;
-        }).join('')}</div>`
-      : '';
+  // Field-data cost chips: green once the evidence is in hand, amber with
+  // the shortfall and an ETA at the current rate while it is not. The ETA
+  // is the whole point — a locked frontier tech should read as a to-do
+  // list ("go and survey something"), never as a wall.
+  function dataCostHtml(t) {
+    const cost = SE.techDataCost(t);
+    if (!cost) return '';
+    const paid = SE.techDataPaid(state, t);
+    const short = SE.techDataShortfall(state, t);
+    const chips = Object.keys(cost).map(k => {
+      const f = SE.fieldById[k];
+      const gap = short && short[k];
+      const cls = paid ? 'paid' : gap ? 'short' : 'have';
+      const tail = paid ? ' paid' : gap ? ` <span class="ts-gap">(${SE.fmtNum(gap)} short)</span>` : ' ✓';
+      return `<span class="ts-data ${cls}" title="${SE.escapeHtml(f.name)} — ${SE.escapeHtml(f.blurb)}">${f.icon} ${SE.fmtNum(cost[k])}${tail}</span>`;
+    }).join('');
+    let note = '';
+    if (!paid && short) {
+      const eta = SE.techDataEta(state, t);
+      note = `<div class="ts-data-eta">${isFinite(eta)
+        ? `~${SE.fmtDur(eta)} of evidence at the current rate`
+        : 'Nothing in the programme is producing this — go and do the thing'}</div>`;
+    }
+    return `<div class="ts-datas">${chips}</div>${note}`;
+  }
+
+  function doctrineHtml(t) {
+    if (!t.doctrine) return '';
+    const d = SE.doctrineById[t.doctrine] || { icon: '⚖️', name: t.doctrine, question: '' };
+    const chosen = SE.doctrineChosen(state, t.doctrine);
+    const rivals = SE.doctrineRivals(t).map(x => x.name).join(', ');
+    if (chosen && chosen.id === t.id) {
+      return `<div class="ts-doctrine taken">${d.icon} <b>${d.name}</b> — this road was taken. ${SE.escapeHtml(rivals)} never will be.</div>`;
+    }
+    if (chosen) {
+      return `<div class="ts-doctrine lost">${d.icon} <b>${d.name}</b> — foreclosed. The Assembly committed to ${SE.escapeHtml(chosen.name)}.</div>`;
+    }
+    return `<div class="ts-doctrine open">${d.icon} <b>${d.name}</b> — a FORK. ${SE.escapeHtml(d.question)}<br>
+      Beginning this forecloses <b>${SE.escapeHtml(rivals)}</b> for the rest of the programme. There is no way back.</div>`;
+  }
+
+  // ---------- the grid: TILES ----------
+  // A tile answers "is this worth opening?" and nothing else. Two effect
+  // chips maximum; if a tech's payload is an unlock rather than an fx (which
+  // is true of 24 of them) the chip is the unlock, because "Fusion Torch
+  // Drives" telling you nothing was the original complaint.
+  function techTileHtml(t, rates) {
+    const st = techState(t);
+    const fx = SE.techEffects(t);
+    const unlocks = SE.techUnlockDetails(t.id);
+    const banked = SE.researchProgress(state, t.id);
+    // An ETA has to be quoted at the rate the tech would ACTUALLY get: the
+    // share of a front, not the whole of Earth's output, or every number on
+    // the screen lies the moment a second programme opens.
+    const rate = st === 'active' ? frontShare(rates)
+      : rates.research * SE.researchParallelEff(Math.min(SE.activeResearch(state).length + 1, SE.researchSlots(state)))
+        / Math.min(SE.activeResearch(state).length + 1, SE.researchSlots(state));
+    const eta = rate > 0 ? (t.cost - banked) / rate : Infinity;
+
+    const chips = [];
+    for (const e of fx.slice(0, 2)) {
+      chips.push(`<span class="ts-chip fx">${e.icon} ${SE.escapeHtml(e.short)}</span>`);
+    }
+    // 24 techs have no fx at all — their whole payload is a part. Naming it
+    // here is the difference between "Fusion Torch Drives" and knowing what
+    // researching it actually puts in the shipyard.
+    const namedUnlock = !chips.length && unlocks.length ? 1 : 0;
+    if (namedUnlock) {
+      const u = unlocks[0];
+      chips.push(`<span class="ts-chip unlock">🔓 ${u.icon} ${SE.escapeHtml(u.name)}</span>`);
+    }
+    const moreN = Math.max(0, fx.length - 2) + unlocks.length - namedUnlock;
+    if (moreN > 0) chips.push(`<span class="ts-chip more">+${moreN} more</span>`);
 
     let status;
-    if (done) {
-      status = `<div class="ts-state done">✓ Researched</div>`;
-    } else if (active) {
-      status = `<div class="ts-state active">
-        <div class="bar"><div class="bar-fill" id="ts-live-bar" style="width:${SE.clamp(banked / t.cost, 0, 1) * 100}%"></div></div>
-        <span class="mono" id="ts-live-text">${SE.fmtNum(banked)} / ${SE.fmtNum(t.cost)} · ~${isFinite(eta) ? SE.fmtDur(eta) : '—'}</span>
-      </div>`;
-    } else if (avail) {
-      status = `<div class="ts-state avail">▶ Begin — <span class="mono">${SE.fmtNum(t.cost)} 🔬</span> · ~${isFinite(eta) ? SE.fmtDur(eta) : '—'}${banked ? ` <span class="muted">(${SE.fmtNum(banked)} banked)</span>` : ''}</div>`;
+    if (st === 'done') status = '✓ Researched';
+    else if (st === 'active') {
+      // Keyed by tech id, not a fixed element id: with several fronts under
+      // way there is more than one live gauge on the screen at once.
+      status = `<span class="bar"><span class="bar-fill" data-live-bar="${t.id}" style="width:${SE.clamp(banked / t.cost, 0, 1) * 100}%"></span></span>
+        <span class="mono" data-live-text="${t.id}">${Math.round(banked / t.cost * 100)}%</span>`;
+    } else if (st === 'lost') status = '⚖️ Never';
+    else if (st === 'queued') {
+      const pos = state.research.queue.indexOf(t.id) + 1;
+      status = `⏩ <span class="mono">#${pos} on the road</span>`;
     } else {
-      status = `<div class="ts-state locked">🔒 <span class="mono">${SE.fmtNum(t.cost)} 🔬</span></div>`;
+      const icon = st === 'avail' ? '▶' : st === 'needdata' ? '⏳' : '🔒';
+      status = `${icon} <span class="mono">${SE.fmtNum(t.cost)}🔬</span>`
+        + (st === 'avail' && isFinite(eta) ? ` <span class="muted">~${SE.fmtDur(eta)}</span>` : '');
     }
 
-    return `<div class="ts-card ${cls}" data-card="${t.id}" style="grid-column:${SE.TECH_BRANCHES.indexOf(t.branch) + 2};grid-row:${t.tier + 1}">
-      <div class="ts-card-head"><span class="ts-card-name">${t.name}</span></div>
-      <div class="ts-desc">${SE.escapeHtml(t.desc)}</div>
-      ${unlocks.length ? `<div class="ts-unlocks">🔓 ${unlocks.map(SE.escapeHtml).join(' · ')}</div>` : ''}
-      ${reqHtml}
-      ${status}
+    const tag = t.hidden ? '<span class="ts-tag found" title="Not on the tree until a discovery turned it up">✨</span>'
+      : t.doctrine ? '<span class="ts-tag fork" title="A permanent fork — beginning it forecloses the other road">⚖️</span>'
+      : t.spine ? '' : '<span class="ts-tag side" title="A side programme: narrower, cheaper, and its effects STACK instead of being superseded">◦</span>';
+
+    return `<div class="ts-tile ${st} ${t.spine ? 'spine' : 'side'}${t.hidden ? ' found' : ''}${techSel === t.id ? ' sel' : ''}" data-card="${t.id}">
+      <div class="ts-tile-head"><span class="ts-tile-name">${SE.escapeHtml(t.name)}</span>${tag}</div>
+      ${chips.length ? `<div class="ts-chips">${chips.join('')}</div>` : ''}
+      <div class="ts-tile-state">${status}</div>
     </div>`;
+  }
+
+  // ---------- the rail: everything the tile dropped ----------
+  function techDetailHtml(rates) {
+    const t = techSel ? SE.techById[techSel] : null;
+    if (!t || !SE.techVisible(state, t)) {
+      return `<div class="ts-detail-empty">
+        <div class="ts-detail-empty-icon">🔬</div>
+        <p>Select a programme to see what it gives you.</p>
+        <p class="muted small">Every number here is generated from the tech's own effects and from the parts and installations it opens — the Archive never describes itself in prose.</p>
+      </div>`;
+    }
+    const st = techState(t);
+    const fx = SE.techEffects(t);
+    const unlocks = SE.techUnlockDetails(t.id);
+    const banked = SE.researchProgress(state, t.id);
+    // An ETA has to be quoted at the rate the tech would ACTUALLY get: the
+    // share of a front, not the whole of Earth's output, or every number on
+    // the screen lies the moment a second programme opens.
+    const rate = st === 'active' ? frontShare(rates)
+      : rates.research * SE.researchParallelEff(Math.min(SE.activeResearch(state).length + 1, SE.researchSlots(state)))
+        / Math.min(SE.activeResearch(state).length + 1, SE.researchSlots(state));
+    const eta = rate > 0 ? (t.cost - banked) / rate : Infinity;
+
+    const fxHtml = fx.length ? `<div class="ts-sec-h">What you get</div>
+      <div class="ts-fx-list">${fx.map(e => `<div class="ts-fx">
+        <span class="ts-fx-icon">${e.icon}</span>
+        <span class="ts-fx-body"><b>${SE.escapeHtml(e.text)}</b>
+        <span class="ts-fx-agg ${e.agg || ''}">${SE.escapeHtml(e.note)}</span></span>
+      </div>`).join('')}</div>` : '';
+
+    // The line the whole rework exists for: a part is no longer a bare name.
+    const unlockHtml = unlocks.length ? `<div class="ts-sec-h">What it opens</div>
+      <div class="ts-unlock-list">${unlocks.map(u => `<div class="ts-unlock ${u.kind}">
+        <div class="ts-unlock-head"><span class="ts-unlock-icon">${u.icon}</span>
+          <b>${SE.escapeHtml(u.name)}</b>
+          <span class="ts-unlock-meta">${SE.escapeHtml(u.meta)}</span></div>
+        ${u.effect ? `<div class="ts-unlock-fx">${SE.escapeHtml(u.effect)}</div>` : ''}
+      </div>`).join('')}</div>` : '';
+
+    const reqHtml = (t.req || []).length ? `<div class="ts-sec-h">Needs first</div>
+      <div class="ts-reqs">${t.req.map(id => {
+        const met = state.researched.includes(id);
+        const rt = SE.techById[id] || { name: id, branch: '' };
+        const cross = rt.branch !== t.branch ? ` <span class="muted">(${rt.branch})</span>` : '';
+        return `<span class="ts-req ${met ? 'met' : 'unmet'}">${met ? '✓' : '○'} ${SE.escapeHtml(rt.name)}${cross}</span>`;
+      }).join('')}</div>` : '';
+
+    const dc = dataCostHtml(t);
+    const dataHtml = dc ? `<div class="ts-sec-h">Evidence owed at commission</div>${dc}` : '';
+
+    const fronts = SE.activeResearch(state);
+    const slots = SE.researchSlots(state);
+    const full = fronts.length >= slots;
+
+    let action;
+    if (st === 'done') action = `<div class="ts-action done">✓ Researched</div>`;
+    else if (st === 'active') {
+      action = `<div class="ts-action active">
+        <div class="bar"><div class="bar-fill" style="width:${SE.clamp(banked / t.cost, 0, 1) * 100}%"></div></div>
+        <span class="mono">${SE.fmtNum(banked)} / ${SE.fmtNum(t.cost)} 🔬 · ~${isFinite(eta) ? SE.fmtDur(eta) : '—'}</span>
+      </div>
+      <button class="ts-aside" id="ts-aside" title="Free the front. Every point already spent stays banked against this programme — nothing is lost, and beginning it again picks up exactly where it stopped.">⏸ Set aside</button>`;
+    } else if (st === 'lost') {
+      action = `<div class="ts-action lost">⚖️ This road can never be taken.</div>`;
+    } else if (st === 'avail') {
+      const verb = SE.techDataCost(t) && !SE.techDataPaid(state, t) ? 'Commission' : 'Begin';
+      // With every front busy, beginning something DISPLACES the newest one —
+      // say which, because silently swapping a century-long programme out is
+      // exactly the kind of thing this screen exists to stop doing.
+      const displaced = full && fronts.length ? SE.techById[fronts[fronts.length - 1]] : null;
+      action = `<button class="primary ts-begin" id="ts-begin">${verb} — ${SE.fmtNum(t.cost)} 🔬 · ~${isFinite(eta) ? SE.fmtDur(eta) : '—'}</button>
+        ${displaced ? `<div class="warn small">All ${slots} front${slots === 1 ? '' : 's'} busy — this sets aside <b>${SE.escapeHtml(displaced.name)}</b>, which keeps its ${SE.fmtNum(SE.researchProgress(state, displaced.id))} banked points.</div>` : ''}
+        ${banked ? `<div class="muted small">${SE.fmtNum(banked)} already banked toward it.</div>` : ''}`;
+    } else if (st === 'needdata') {
+      action = `<div class="ts-action needdata">⏳ The theory is affordable. The evidence is not — go and do the thing.</div>`;
+    } else if (st === 'queued') {
+      const pos = state.research.queue.indexOf(t.id) + 1;
+      action = `<div class="ts-action queued">⏩ #${pos} on the road — it starts as soon as a front frees up.</div>
+        <button class="ts-aside" id="ts-unqueue">✕ Take it off the road</button>`;
+    } else {
+      action = `<div class="ts-action locked">🔒 Prerequisites unmet.</div>`;
+    }
+
+    // THE ROAD. The prerequisite chain was always visible and never
+    // actionable: the player read it, then walked back into the grid and
+    // clicked Begin five times over four hundred years. One button now
+    // queues the whole chain — and the queue still refuses to commit a
+    // doctrine, so the one irreversible decision stays a decision.
+    let roadHtml = '';
+    if (st !== 'done' && st !== 'active' && st !== 'lost' && st !== 'queued') {
+      const road = SE.techRoadTo(state, t.id);
+      const blocked = SE.techRoadBlocked(state, road);
+      const forks = road.filter(id => (SE.techById[id] || {}).doctrine && !SE.techCommitted(state, id));
+      const totalCost = road.reduce((s, id) => s + Math.max(0, SE.techById[id].cost - SE.researchProgress(state, id)), 0);
+      const roadEta = rate > 0 ? totalCost / rate : Infinity;
+      if (blocked) {
+        roadHtml = `<div class="ts-road blocked">⛔ There is no road here — ${SE.escapeHtml(blocked)}.</div>`;
+      } else if (road.length > 1) {
+        roadHtml = `<button class="ts-road-btn" id="ts-road">⏩ Queue the road here — ${road.length} programmes · ${SE.fmtNum(totalCost)} 🔬 · ~${isFinite(roadEta) ? SE.fmtDur(roadEta) : '—'}</button>
+          <div class="ts-road-list">${road.map((id, i) => {
+            const rt = SE.techById[id];
+            const isFork = rt.doctrine && !SE.techCommitted(state, id);
+            return `<span class="ts-road-step${isFork ? ' fork' : ''}">${i + 1}. ${SE.escapeHtml(rt.name)}${isFork ? ' ⚖️' : ''}</span>`;
+          }).join('')}</div>
+          ${forks.length ? `<div class="ts-road-note">⚖️ The road crosses ${forks.length === 1 ? 'a fork' : `${forks.length} forks`} (${SE.escapeHtml(forks.map(id => SE.techById[id].name).join(', '))}). It will stop there and wait to be asked — a doctrine is never committed for you.</div>` : ''}`;
+      }
+    }
+
+    const kind = t.hidden ? '✨ found — not on the tree until a discovery turned it up'
+      : t.doctrine ? '⚖️ a permanent fork'
+      : t.spine ? 'spine programme' : '◦ side programme — its effects stack instead of being superseded';
+
+    return `<div class="ts-detail-in">
+      <div class="ts-detail-head">
+        <div class="ts-detail-br">${SE.BRANCH_ICONS[t.branch]} ${t.branch} · tier ${TIER_NUMERALS[t.tier - 1] || t.tier}</div>
+        <div class="ts-detail-name">${SE.escapeHtml(t.name)}</div>
+        <div class="ts-detail-kind">${kind}</div>
+      </div>
+      <div class="ts-detail-desc">${SE.escapeHtml(t.desc)}</div>
+      ${doctrineHtml(t)}
+      ${fxHtml}
+      ${unlockHtml}
+      ${reqHtml}
+      ${dataHtml}
+      <div class="ts-detail-action">${action}</div>
+      ${roadHtml}
+    </div>`;
+  }
+
+  // Which techs the grid shows. "Available" is the default because at game
+  // start the old screen rendered 65 cards of which SIX could be clicked —
+  // the tree is a planning surface, not the turn's to-do list.
+  // ---------- search: the Archive as an index of its own effects ----------
+  // "Show me everything that touches ship speed." The haystack is built from
+  // the SAME rendered strings the player is shown — SE.techFxLabel and
+  // SE.techUnlockDetails — so anything findable is something the screen can
+  // actually explain, and a new fx key becomes searchable the moment it gets
+  // a label. Never search the raw fx KEY names: `dataSurvey` is not a word.
+  const searchCache = {};
+  function techHaystack(t) {
+    if (searchCache[t.id]) return searchCache[t.id];
+    const bits = [t.name, t.branch, t.desc];
+    for (const e of SE.techEffects(t)) bits.push(e.text, e.short);
+    for (const u of SE.techUnlockDetails(t.id)) bits.push(u.name, u.slot, u.meta, u.effect);
+    if (t.doctrine) {
+      const d = SE.doctrineById[t.doctrine];
+      if (d) bits.push(d.name, d.question);
+    }
+    if (t.spine) bits.push('spine'); else bits.push('side');
+    if (t.hidden) bits.push('found hidden discovery');
+    return (searchCache[t.id] = bits.filter(Boolean).join(' ').toLowerCase());
+  }
+
+  // Every term must appear somewhere — "speed hull" finds the techs that do
+  // both, which is the query a player actually has.
+  function techMatchesSearch(t) {
+    if (!techSearch) return true;
+    const hay = techHaystack(t);
+    return techSearch.split(/\s+/).every(term => !term || hay.includes(term));
+  }
+
+  function techInView(t) {
+    if (!SE.techVisible(state, t)) return false;
+    if (!techMatchesSearch(t)) return false;
+    // A search is a question about the WHOLE tree, so it overrides the view
+    // filter — otherwise "ship speed" silently answers "…among the six things
+    // you can afford today", which is never what was meant.
+    if (techSearch) return true;
+    if (techView === 'all') return true;
+    if (techView !== 'avail') return t.branch === techView;
+    const st = techState(t);
+    return st === 'done' || st === 'active' || st === 'queued' || st === 'avail' || st === 'needdata';
   }
 
   function renderTechScreen() {
     if (!techScreenOpen) return;
     const box = el('tech-screen');
-    const body = el('ts-body');
-    const scroll = body ? { x: body.scrollLeft, y: body.scrollTop } : { x: 0, y: 0 };
+    const scroller = el('ts-scroll');
+    const scroll = scroller ? { x: scroller.scrollLeft, y: scroller.scrollTop } : { x: 0, y: 0 };
+    // The whole screen is rebuilt from a template string, and a tick can
+    // trigger that while the player is mid-word in the search box — so the
+    // caret is carried across every re-render, not just the typing one.
+    const focused = document.activeElement;
+    const keepCaret = focused && focused.id === 'ts-search'
+      ? { start: focused.selectionStart, end: focused.selectionEnd } : null;
     const rates = SE.earthRates(state);
     techScreenSig = techSignature();
 
-    const branchHeads = SE.TECH_BRANCHES.map((b, i) =>
+    const shown = SE.TECHS.filter(techInView);
+    const branches = techView === 'avail' || techView === 'all'
+      ? SE.TECH_BRANCHES : [techView];
+
+    // Tier rows COLLAPSE when nothing in view sits on them, so the default
+    // view is one or two rows tall instead of a five-row grid of blanks.
+    const tiers = [];
+    for (let i = 1; i <= SE.techMaxTier(); i++) {
+      if (shown.some(t => t.tier === i)) tiers.push(i);
+    }
+
+    const branchHeads = branches.map((b, i) =>
       `<div class="ts-branch-head" style="grid-column:${i + 2};grid-row:1">
         <span class="ts-branch-name">${SE.BRANCH_ICONS[b]} ${b}</span>
         <span class="ts-branch-blurb">${BRANCH_BLURBS[b] || ''}</span>
       </div>`).join('');
 
-    const tierLabels = TIER_NUMERALS.map((n, i) =>
-      `<div class="ts-tier-label" style="grid-column:1;grid-row:${i + 2}"><span>${n}</span></div>`).join('');
+    const tierLabels = tiers.map((tier, row) =>
+      `<div class="ts-tier-label" style="grid-column:1;grid-row:${row + 2}"><span>${TIER_NUMERALS[tier - 1] || tier}</span></div>`).join('');
 
-    const cards = SE.TECHS.map(t => techCardHtml(t, rates)).join('');
+    const cells = [];
+    branches.forEach((b, bi) => {
+      tiers.forEach((tier, row) => {
+        const group = shown.filter(t => t.branch === b && t.tier === tier)
+          .sort((a, x) => (x.spine ? 1 : 0) - (a.spine ? 1 : 0));
+        if (!group.length) return;
+        cells.push(`<div class="ts-cell" style="grid-column:${bi + 2};grid-row:${row + 2}">`
+          + group.map(t => techTileHtml(t, rates)).join('') + '</div>');
+      });
+    });
+
+    const empty = shown.length ? '' : techSearch
+      ? `<div class="ts-empty">Nothing in the Archive matches <b>${SE.escapeHtml(techSearch)}</b>. The search reads the same effect and unlock lines the cards show — try an effect ("speed", "comfort", "horizon"), a part ("hold", "armor"), or a place ("Luna", "Watchtower").</div>`
+      : `<div class="ts-empty">Nothing is available right now. Everything reachable is either researched or waiting on evidence — switch to <b>All</b> to plan ahead.</div>`;
+
+    const foundN = (state.techFound || []).length;
+    const hiddenN = SE.hiddenTechCount();
+    const availN = SE.TECHS.filter(t => SE.techVisible(state, t) && SE.canResearch(state, t)).length;
+
+    const views = [
+      { id: 'avail', label: `Available${availN ? ` (${availN})` : ''}`, title: 'Researched, under way, and everything you could begin or are waiting on evidence for' },
+      { id: 'all', label: 'All', title: 'The whole tree, for planning a road' },
+    ].concat(SE.TECH_BRANCHES.map(b => ({ id: b, label: SE.BRANCH_ICONS[b], title: b })));
 
     box.innerHTML = `
       <div id="ts-header">
         <span id="ts-title">🔬 Research Archive</span>
         <div id="ts-stats">${techHeaderStatsHtml(rates)}</div>
-        <div id="ts-legend">
-          <span class="ts-key done">researched</span>
-          <span class="ts-key active">in progress</span>
-          <span class="ts-key avail">available</span>
-          <span class="ts-key locked">locked</span>
+        <div id="ts-fields" title="FIELD DATA — evidence, as opposed to theory. Every programme from tier III up is COMMISSIONED with it, and no laboratory produces any of it: you have to go and do the thing.">${fieldGaugesHtml()}</div>
+        <div id="ts-views">${views.map(v =>
+          `<button class="ts-view${!techSearch && techView === v.id ? ' on' : ''}" data-view="${v.id}" title="${SE.escapeHtml(v.title)}">${v.label}</button>`).join('')}</div>
+        <div id="ts-search-box">
+          <input id="ts-search" type="text" placeholder="🔎 search effects, parts, places…"
+            value="${SE.escapeHtml(techSearch)}"
+            title="Searches what the CARDS say — every rendered effect line, every part and Sol/Works stage a tech opens, and the flavour.&#10;&#10;“speed” finds every programme that touches a ship's cruise speed. “berth”, “horizon”, “mishaps”, “Luna”, “fork” all work. Several words narrow.&#10;&#10;A search looks at the WHOLE tree, not just what you can afford today.">
+          ${techSearch ? `<button id="ts-search-x" title="Clear the search">✕</button>` : ''}
         </div>
+        <span class="ts-found-count" title="Techs that are not on the tree at all until a discovery turns them up">✨ ${foundN}/${hiddenN}</span>
         <button id="ts-close" title="Close — Esc">✕</button>
       </div>
+      ${techQueueHtml()}
       <div id="ts-body">
-        <svg id="ts-edges"></svg>
-        <div id="ts-grid">${branchHeads}${tierLabels}${cards}</div>
+        <div id="ts-scroll">
+          <svg id="ts-edges"></svg>
+          ${empty}
+          <div id="ts-grid" style="grid-template-columns:40px ${branches.length === 1
+            ? 'minmax(260px, 460px)'   // one branch: a column, not a banner
+            : `repeat(${branches.length}, minmax(200px, 1fr))`}">${branchHeads}${tierLabels}${cells.join('')}</div>
+        </div>
+        <div id="ts-detail">${techDetailHtml(rates)}</div>
       </div>`;
 
     el('ts-close').onclick = UI.closeTechScreen;
-    box.querySelectorAll('.ts-card.avail, .ts-card.active').forEach(card => {
-      card.onclick = () => {
-        if (card.classList.contains('active')) return;
-        SE.startResearch(state, card.dataset.card);
-        renderTechScreen();
-        UI.renderTopBar();
+    box.querySelectorAll('.ts-view').forEach(b => {
+      // Picking a view answers the search — the two filters would otherwise
+      // fight and the grid would look broken.
+      b.onclick = () => { techSearch = ''; techView = b.dataset.view; renderTechScreen(); };
+    });
+
+    // The search re-renders as you type, so the caret has to be put back
+    // where it was — the whole screen is rebuilt from a template string.
+    const search = el('ts-search');
+    if (search) {
+      search.oninput = () => {
+        techSearch = search.value.trim().toLowerCase();
+        renderTechScreen();   // focus and caret are restored below
+      };
+      search.onkeydown = (e) => {
+        e.stopPropagation();                    // T / Esc / 1–5 are game keys
+        if (e.key === 'Escape') {
+          if (techSearch) { techSearch = ''; renderTechScreen(); el('ts-search').focus(); }
+          else UI.closeTechScreen();
+        }
+      };
+    }
+    const searchX = el('ts-search-x');
+    if (searchX) searchX.onclick = () => { techSearch = ''; renderTechScreen(); };
+
+    // ---- the road ----
+    const qClear = el('ts-q-clear');
+    if (qClear) qClear.onclick = () => { SE.clearResearchQueue(state); renderTechScreen(); UI.renderTopBar(); };
+    box.querySelectorAll('[data-unqueue]').forEach(b => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        SE.dequeueResearch(state, b.dataset.unqueue);
+        renderTechScreen(); UI.renderTopBar();
       };
     });
-    box.querySelectorAll('.ts-card').forEach(card => {
-      card.onmouseenter = () => highlightEdges(card.dataset.card, true);
-      card.onmouseleave = () => highlightEdges(card.dataset.card, false);
+    const road = el('ts-road');
+    if (road) road.onclick = () => {
+      SE.queueResearch(state, SE.techRoadTo(state, techSel));
+      renderTechScreen(); UI.renderTopBar();
+    };
+    const unqueue = el('ts-unqueue');
+    if (unqueue) unqueue.onclick = () => {
+      SE.dequeueResearch(state, techSel);
+      renderTechScreen(); UI.renderTopBar();
+    };
+    const aside = el('ts-aside');
+    if (aside) aside.onclick = () => {
+      SE.stopResearch(state, techSel);
+      SE.fillResearchSlots(state);   // the road takes the front it just freed
+      renderTechScreen(); UI.renderTopBar();
+    };
+    // A tile SELECTS. Committing happens on the rail's button, so the grid
+    // stays pure navigation and an irreversible doctrine can never be one
+    // stray click away.
+    box.querySelectorAll('.ts-tile').forEach(tile => {
+      tile.onclick = () => { techSel = tile.dataset.card; renderTechScreen(); };
+      tile.onmouseenter = () => highlightEdges(tile.dataset.card, true);
+      tile.onmouseleave = () => highlightEdges(tile.dataset.card, false);
     });
+    const begin = el('ts-begin');
+    if (begin) begin.onclick = () => {
+      const t = SE.techById[techSel];
+      if (!t) return;
+      if (t.doctrine && !SE.doctrineChosen(state, t.doctrine)) {
+        const d = SE.doctrineById[t.doctrine] || { name: t.doctrine, question: '' };
+        const rivals = SE.doctrineRivals(t).map(x => x.name).join(', ');
+        if (!window.confirm(`${d.name} — ${d.question}\n\nCommitting to ${t.name} forecloses ${rivals} for the rest of the programme. There is no way back.\n\nCommit?`)) return;
+      }
+      SE.startResearch(state, t.id);
+      renderTechScreen();
+      UI.renderTopBar();
+    };
 
     drawTechEdges();
-    const newBody = el('ts-body');
-    newBody.scrollLeft = scroll.x; newBody.scrollTop = scroll.y;
+    const ns = el('ts-scroll');
+    ns.scrollLeft = scroll.x; ns.scrollTop = scroll.y;
+    if (keepCaret) {
+      const again = el('ts-search');
+      if (again) { again.focus(); again.setSelectionRange(keepCaret.start, keepCaret.end); }
+    }
   }
 
+  // Edges are drawn for the SELECTED tech and the researched spine only.
+  // Drawing all ~90 of them produced a grey lattice across the whole grid
+  // that carried no information at the opacity it had to be drawn at.
   function drawTechEdges() {
-    const body = el('ts-body');
+    const body = el('ts-scroll');
     const svg = el('ts-edges');
     if (!body || !svg) return;
     const bodyRect = body.getBoundingClientRect();
@@ -1651,7 +2140,10 @@
 
     let paths = '';
     for (const t of SE.TECHS) {
+      if (!SE.techVisible(state, t)) continue;   // a found tech has no edges until it is found
+      const touchesSel = techSel && (t.id === techSel || (t.req || []).includes(techSel));
       for (const rq of (t.req || [])) {
+        if (!touchesSel && !(techSel && rq === techSel)) continue;
         const a = body.querySelector(`[data-card="${rq}"]`);
         const b = body.querySelector(`[data-card="${t.id}"]`);
         if (!a || !b) continue;
@@ -1675,20 +2167,23 @@
   // Light-touch refresh while open: header numbers + active progress gauge.
   function updateTechScreenLive() {
     if (!techScreenOpen) return;
-    if (pressHeldIn(el('tech-screen'))) return;   // a card is mid-click
+    if (pressHeldIn(el('tech-screen'))) return;   // a tile is mid-click
     if (techSignature() !== techScreenSig) { renderTechScreen(); return; }
     const rates = SE.earthRates(state);
     const stats = el('ts-stats');
     if (stats) stats.innerHTML = techHeaderStatsHtml(rates);
-    const r = state.research;
-    if (r.activeId) {
-      const t = SE.techById[r.activeId];
-      const bar = el('ts-live-bar'), txt = el('ts-live-text');
-      if (bar) bar.style.width = (SE.clamp(r.progress / t.cost, 0, 1) * 100) + '%';
-      if (txt) {
-        const eta = rates.research > 0 ? (t.cost - r.progress) / rates.research : Infinity;
-        txt.textContent = `${SE.fmtNum(r.progress)} / ${SE.fmtNum(t.cost)} · ~${isFinite(eta) ? SE.fmtDur(eta) : '—'}`;
-      }
+    // Evidence accumulates every tick; the gauges are the one part of the
+    // screen that has to keep moving between full re-renders.
+    const fields = el('ts-fields');
+    if (fields) fields.innerHTML = fieldGaugesHtml();
+    for (const id of SE.activeResearch(state)) {
+      const t = SE.techById[id];
+      if (!t) continue;
+      const pct = SE.clamp(SE.researchProgress(state, id) / t.cost, 0, 1);
+      const bar = document.querySelector(`[data-live-bar="${id}"]`);
+      const txt = document.querySelector(`[data-live-text="${id}"]`);
+      if (bar) bar.style.width = (pct * 100) + '%';
+      if (txt) txt.textContent = Math.round(pct * 100) + '%';
     }
   }
 
@@ -1719,20 +2214,9 @@
     };
     if (!Array.isArray(d.design.layout)) d.design.layout = SE.packDesign(d.design) || [];
 
-    function modFxLabel(m) {
-      const f = m.fx, parts = [];
-      if (f.capacity) parts.push(`👥 ${f.capacity} @ 🛋️${f.comfort}`);
-      else if (f.comfort) parts.push(`🛋️ +${f.comfort}`);
-      if (f.cargo) parts.push(`📦 ${f.cargo}`);
-      if (f.hullHp) parts.push(`🛡️ +${f.hullHp}`);
-      if (f.shipConsumption) parts.push(`♻️ −${Math.round((1 - f.shipConsumption) * 100)}% use`);
-      if (f.eventGuard) parts.push(`⚠️ −${Math.round(f.eventGuard * 100)}% mishaps`);
-      if (f.speedBoost) parts.push(`⚡ +${Math.round(f.speedBoost * 100)}% speed`);
-      if (f.repair) parts.push(`🔧 ${f.repair} hull/yr`);
-      if (f.researchPerYr) parts.push(`🔬 +${f.researchPerYr}/yr`);
-      if (f.survey) parts.push('🛰️ surveys');
-      return parts.join(' · ');
-    }
+    // What a part does is defined ONCE, in ship.js, so the palette and the
+    // Research Archive can never describe the same module differently.
+    const modFxLabel = SE.modFxLabel;
     const techName = (id) => (SE.techById[id] || { name: id }).name;
 
     // tiny footprint preview for palette entries

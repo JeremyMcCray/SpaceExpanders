@@ -138,9 +138,9 @@
           { mat: 3000, work: 32,  techReq: 'prop4',   fx: { materials: 32, supplies: 36, pop: 50000 } },
         ] },
         kuiper: { stages: [
-          { mat: 460,  work: 12,  techReq: 'com2',    fx: { research: 6, telescope: 1.15, pop: 200 } },
-          { mat: 1150, work: 20,  techReq: 'com3',    fx: { research: 15, telescope: 1.35, pop: 2000 } },
-          { mat: 2900, work: 34,  techReq: 'com5',    fx: { research: 32, telescope: 1.60, pop: 12000 } },
+          { mat: 460,  work: 12,  techReq: 'com_interf', fx: { research: 6, telescope: 1.15, pop: 200 } },
+          { mat: 1150, work: 20,  techReq: 'com_dopp',  fx: { research: 15, telescope: 1.35, pop: 2000 } },
+          { mat: 2900, work: 34,  techReq: 'obs5',      fx: { research: 32, telescope: 1.60, pop: 12000 } },
         ] },
         dyson: { stages: [
           { mat: 3600, work: 40,  techReq: 'ind4', req: { mercury: 2 }, fx: { output: 1.15, research: 10, pop: 5000 } },
@@ -214,9 +214,9 @@
       depotLy: 15,           // a waystation serves colonies this close
       types: {
         watchpost: { stages: [
-          { mat: 600,   work: 18, techReq: 'com2', fx: { watch: 20, research: 2, pop: 60 } },
-          { mat: 1500,  work: 34, techReq: 'com3', fx: { watch: 32, research: 6, pop: 400 } },
-          { mat: 3800,  work: 60, techReq: 'com4', fx: { watch: 45, research: 14, pop: 2500 } },
+          { mat: 600,   work: 18, techReq: 'com_interf', fx: { watch: 20, research: 2, pop: 60 } },
+          { mat: 1500,  work: 34, techReq: 'com_dopp', fx: { watch: 32, research: 6, pop: 400 } },
+          { mat: 3800,  work: 60, techReq: 'obs4', fx: { watch: 45, research: 14, pop: 2500 } },
         ] },
         depot: { stages: [
           { mat: 700,   work: 22, techReq: 'ind2', fx: { deliver: 1.15, supplies: 6, pop: 300 } },
@@ -238,14 +238,14 @@
         // beats one magnificent array, and both are capped for the same
         // reason. This is the only thing in the game that makes news younger.
         array: { stages: [
-          { mat: 750,   work: 24, techReq: 'com3', fx: { link: 8, research: 5, pop: 250, relay: 1.15 } },
-          { mat: 1900,  work: 42, techReq: 'com4', fx: { link: 16, research: 14, pop: 2000, relay: 1.28 } },
-          { mat: 4800,  work: 75, techReq: 'com5', fx: { link: 28, research: 32, pop: 12000, relay: 1.45 } },
+          { mat: 750,   work: 24, techReq: 'sig3', fx: { link: 8, research: 5, pop: 250, relay: 1.15 } },
+          { mat: 1900,  work: 42, techReq: 'sig4', fx: { link: 16, research: 14, pop: 2000, relay: 1.28 } },
+          { mat: 4800,  work: 75, techReq: 'sig5', fx: { link: 28, research: 32, pop: 12000, relay: 1.45 } },
         ] },
         lab: { stages: [
           { mat: 800,   work: 24, techReq: 'com3', fx: { research: 12, pop: 500 } },
           { mat: 2000,  work: 44, techReq: 'com4', fx: { research: 30, pop: 4000 } },
-          { mat: 5000,  work: 78, techReq: 'com5', fx: { research: 70, pop: 25000 } },
+          { mat: 5000,  work: 78, techReq: 'com5', fx: { research: 70, pop: 25000, programmes: 1 } },
         ] },
         yard: { stages: [
           { mat: 1200,  work: 30, techReq: 'struct3', fx: { yard: 1.10, pop: 800 } },
@@ -262,6 +262,80 @@
 
     research: {
       stockpileCap: 120,   // idle research banks up to this many points
+      // PARALLEL PROGRAMMES. One front at the start — `programmes` is a SUM
+      // fx neutral at 0, so slotsBase 1 is what every pre-existing table was
+      // measured at. Breadth is bought (Communications spine, Research
+      // Stations) and it is TAXED: each extra front costs this fraction of
+      // the TOTAL output, and what is left is split evenly. Two roads at once
+      // always land later than two roads in a row; what breadth buys is not
+      // having to guess the order.
+      slotsBase: 1,
+      slotsMax: 4,
+      parallelTax: 0.09,
+    },
+
+    // ================================================================
+    // FIELD DATA — the second currency of the Research Archive
+    // (Phase 7 — js/tech.js, js/discoveries.js)
+    // ================================================================
+    // Research points are THEORY: labs on Earth, in Sol and on colony
+    // worlds grind them out whether or not anything is happening. Field
+    // data is EVIDENCE, and there is exactly one way to get it — go and
+    // do the thing. Three kinds, each produced by a different half of the
+    // game, and from tier 3 up every programme in the tree needs one of
+    // them to be COMMISSIONED (the Sol/Works pattern: pay the hardware at
+    // commission, pay the years afterwards).
+    //
+    //   🧭 survey  — probes landing, systems charted, watchtowers staring
+    //   🧪 voyage  — ship-years in the dark, light-years actually crossed
+    //   🌱 settle  — colony-years lived, and the harder the world the more
+    //                it teaches
+    //
+    // The rates are DELIBERATELY small. A century of real activity buys a
+    // frontier tier; a century of sitting in Sol buys a fraction of one.
+    // Nothing deadlocks: each kind has a floor that Sol itself produces
+    // (Earth's telescopes chart, Sol's traffic flies, Sol's settlements
+    // live), so a passive Director still creeps forward — just slowly
+    // enough to feel the wall.
+    knowledge: {
+      survey: {
+        perChartedYr: 0.014,   // × systems on the chart (telescopes keep looking)
+        perSurveyedYr: 0.185,  // × systems a probe actually reached
+        perWatchLy: 0.004,     // × Σ station `watch` radii — a built vantage point
+        onSurvey: 12,          // one-off, when a probe completes a survey
+      },
+      voyage: {
+        perShipYr: 0.22,       // × ships under way (a crossing IS the experiment)
+        speedBonus: 1.6,       // …× (1 + speedBonus × speedC): fast runs teach more
+        perLyCrossed: 0.45,    // one-off on arrival, × light-years actually flown
+        solTrafficYr: 0.14,    // floor: Sol's own traffic, always flying
+      },
+      settle: {
+        perColonyYr: 0.30,     // × colonies, before the hardship weighting
+        hardship: 1.8,         // × (1 + hardship × (1 − hab)): bad worlds teach more
+        popExp: 0.22,          // × (pop / popRef)^popExp — scale helps, mildly
+        popRef: 1000,
+        onLandfall: 25,        // one-off, when a colony is founded
+        solPopYr: 0.65,         // floor: × (solOffworldPop / 1e6)^0.5
+      },
+      // Every kind is worth this much research if you had to buy the
+      // theory instead — used only for the "pure theory" readout in the
+      // Archive, never spent automatically.
+      theoryPerData: 9,
+    },
+
+    // Discoveries: the galaxy teaching you things you did not set out to
+    // learn (js/discoveries.js). Triggered by ARRIVALS (a probe finishing a
+    // survey, a landfall, a long crossing ending) and by a slow ambient
+    // roll that only turns at all once there is something out there.
+    discoveries: {
+      chanceSurvey: 0.30,      // per completed survey
+      chanceLandfall: 0.45,    // per colony founded
+      chanceCrossing: 0.22,    // per colony/freighter arrival past minLy
+      crossingMinLy: 8,
+      ambientPerYr: 0.010,     // × eligible sources (surveyed systems + colonies)
+      ambientSourceCap: 12,
+      repeatCooldownYrs: 60,   // a repeatable discovery will not re-fire sooner
     },
 
     // ---- Fog of war: what humanity can SEE (js/galaxy.js) ----
@@ -441,6 +515,12 @@
       supplyReserveMult: 1.5,    // self-expanding colonies overpack by this
       speedBoostMax: 0.35,       // cap on summed module speedBoost fx
       packNodeBudget: 20000,     // backtracking budget for SE.packDesign
+      // Tech-side caps (Phase 7). fx.shipSpeed and fx.comfort STACK across
+      // side techs — that is what stops a tier-1 pick from becoming worthless
+      // — so both need a ceiling, or a fully-committed branch would rewrite
+      // the voyage-survival tables the whole game is balanced against.
+      techSpeedMax: 1.50,        // cap on the multiplied fx.shipSpeed
+      techComfortMax: 18,        // cap on the summed fx.comfort, in points
     },
 
     // Earth's orbital shipyard: its LEVEL gates which hulls can be laid down
@@ -534,7 +614,7 @@
   // Save/state-shape version. Bump this ONE number whenever the state shape
   // changes; saves from any other version are refused (no migrations — see
   // CLAUDE.md, "Saves are disposable"). sim.js stamps it, save.js checks it.
-  SE.SAVE_VERSION = 14;
+  SE.SAVE_VERSION = 17;
 
   // Legacy constant view — derived from SE.BALANCE. Prefer SE.BALANCE in new
   // code; SE.CONST remains so existing call sites keep working.
@@ -719,6 +799,12 @@
       costMat: 700, buildYrs: 2,   desc: 'Pure annihilation exhaust.' },
     { id: 'ramjet',     name: 'Relativistic Ramjet',  techReq: 'prop5', speedC: 0.32,
       costMat: 1500, buildYrs: 3,  desc: 'The interstellar medium is the fuel tank.' },
+    // The two DOCTRINE drives (js/tech.js): whichever road you took at
+    // Beamed-Core, one of these exists for you and the other never will.
+    { id: 'overburn',   name: 'Overburn Torch',       techReq: 'prop_hot', speedC: 0.26,
+      costMat: 900, buildYrs: 2.4, desc: 'A beamed core run past its own margins. Nobody pretends it is safe; it is simply faster than anything else the yards can fit.' },
+    { id: 'steady',     name: 'Steady-State Torch',   techReq: 'prop_cold', speedC: 0.20,
+      costMat: 480, buildYrs: 1.6, desc: 'Derated, redundant, cheap and utterly boring. It is still running in year ninety, which is the entire argument.' },
   ];
 
   // Module fx keys: capacity (colonists), comfort (hab modules: rating for
@@ -751,7 +837,7 @@
       shape: ['X'], icon: '🛏️',
       costMat: 60,  buildYrs: 0.2, fx: { capacity: 40, comfort: 10 },
       desc: 'A very compact habitation module for tight hull nooks.' },
-    { id: 'corner_truss', type: 'util', name: 'Corner Truss',      techReq: 'struct1',
+    { id: 'corner_truss', type: 'util', name: 'Corner Truss',      techReq: 'struct_dc',
       shape: ['XX', 'X.'], icon: '🔧',
       costMat: 120, buildYrs: 0.3, fx: { hullHp: 20, eventGuard: 0.05 },
       desc: 'An L-shaped reinforcement for awkward hull corners.' },
@@ -799,15 +885,15 @@
       shape: ['X', 'X'], icon: '♻️',
       costMat: 120, buildYrs: 0.4, fx: { shipConsumption: 0.85 },
       desc: 'Nothing is waste. Life support −15%.' },
-    { id: 'whipple',    type: 'armor', name: 'Whipple Armor',      techReq: 'struct1',
+    { id: 'whipple',    type: 'armor', name: 'Whipple Armor',      techReq: 'struct_shield',
       shape: ['X', 'X', 'X'], icon: '🛡️',
       costMat: 90,  buildYrs: 0.3, fx: { hullHp: 25 },
       desc: 'Layered debris strip along the frame. Hull +25.' },
-    { id: 'aegis',      type: 'armor', name: 'Aegis Field Plating', techReq: 'struct3',
+    { id: 'aegis',      type: 'armor', name: 'Aegis Field Plating', techReq: 'struct_field',
       shape: ['XX', 'XX'], icon: '🔰',
       costMat: 260, buildYrs: 0.6, fx: { hullHp: 60, eventGuard: 0.15 },
       desc: 'Active deflection. Hull +60, mishaps −15% for this ship.' },
-    { id: 'deflector',  type: 'armor', name: 'Deflection Matrix',  techReq: 'struct4',
+    { id: 'deflector',  type: 'armor', name: 'Deflection Matrix',  techReq: 'struct_emit',
       shape: ['XX'], icon: '💠',
       costMat: 300, buildYrs: 0.5, fx: { hullHp: 40, eventGuard: 0.2 },
       desc: 'Nanofactory-era field emitter, two cells wide. Hull +40, mishaps −20%.' },
@@ -823,14 +909,51 @@
       shape: ['X', 'X'], icon: '🧭',
       costMat: 110, buildYrs: 0.3, fx: { eventGuard: 0.08, speedBoost: 0.03 },
       desc: 'Course optimization and hazard plotting. +3% speed, mishaps −8%.' },
-    { id: 'eng_bay',    type: 'util',  name: 'Engineering Bay',    techReq: 'struct1',
+    { id: 'eng_bay',    type: 'util',  name: 'Engineering Bay',    techReq: 'struct_dc',
       shape: ['XX', 'XX'], icon: '🔧',
       costMat: 140, buildYrs: 0.5, fx: { repair: 2, eventGuard: 0.08 },
       desc: 'Machine shops and damage-control crews. Repairs 2 hull/yr, mishaps −8%.' },
-    { id: 'relay_arr',  type: 'util',  name: 'Deep Relay Array',   techReq: 'com2',
+    { id: 'relay_arr',  type: 'util',  name: 'Deep Relay Array',   techReq: 'sig2',
       shape: ['XXX'], icon: '📡',
       costMat: 150, buildYrs: 0.4, fx: { researchPerYr: 1.2 },
       desc: 'A laser mast beaming voyage science home: +1.2 research/yr while underway.' },
+
+    // ---- parts behind a DOCTRINE or a DISCOVERY (js/tech.js) ----
+    // These exist only for a Director who committed to one road, or who
+    // found something. They are the reason a fork is a build and not a
+    // number: the loser's part is never available at all.
+    { id: 'crate_rack', type: 'cargo', name: 'Crate Rack',         techReq: 'ind_logi',
+      shape: ['X', 'X'], icon: '📦',
+      costMat: 70,  buildYrs: 0.25, fx: { cargo: 230 },
+      desc: 'Standard containers on an open rack. 230 supplies in the two-cell slivers a pod will never fit.' },
+    { id: 'mono_hold',  type: 'cargo', name: 'Monopole Hold',      techReq: 'ind_ns',
+      shape: ['XX', 'XX'], icon: '⚗️',
+      costMat: 420, buildYrs: 0.8, fx: { cargo: 1000 },
+      desc: 'Synthesised-matter containment. 1,000 supplies in a pod-sized frame.' },
+    { id: 'warren',     type: 'hab',   name: 'Warren Block',       techReq: 'hab_dense',
+      shape: ['XX', 'XX', 'XX'], icon: '🏚️',
+      costMat: 520, buildYrs: 1.4, fx: { capacity: 1100, comfort: 30 },
+      desc: 'DENSITY CODES. 1,100 souls in six cells, at a standard of living nobody would choose and everybody accepted. They will land. They will remember.' },
+    { id: 'sanctuary',  type: 'hab',   name: 'Sanctuary Deck',     techReq: 'hab_sanct',
+      shape: ['XX', 'XX', 'XX'], icon: '🌳',
+      costMat: 620, buildYrs: 1.8, fx: { capacity: 420, comfort: 72 },
+      desc: 'SANCTUARY DECKS. 420 souls at a comfort the Worldship era barely improves on. Fewer arrive — and a crew this whole arrives with children.' },
+    { id: 'artisan_deck', type: 'hab', name: 'Artisan Deck',       techReq: 'struct_bespoke',
+      shape: ['XX', 'XX'], icon: '🛋️',
+      costMat: 400, buildYrs: 1.2, fx: { capacity: 300, comfort: 66 },
+      desc: 'Drawn for this hull and no other. 300 colonists in four cells, at a comfort that has no business fitting there.' },
+    { id: 'cryo_vault', type: 'hab',   name: 'Cryo Vault',         techReq: 'bio_cryo',
+      shape: ['XX', 'XX'], icon: '❄️',
+      costMat: 560, buildYrs: 1.5, fx: { capacity: 900, comfort: 28 },
+      desc: '900 sleepers in four cells. They do not age, they do not riot, and they do not have children on the way.' },
+    { id: 'flux_damper', type: 'util', name: 'Flux Damper',        techReq: 'prop_cold',
+      shape: ['X', 'X'], icon: '🧯',
+      costMat: 190, buildYrs: 0.5, fx: { repair: 4, eventGuard: 0.10 },
+      desc: 'Cold-running gear that catches a transient before it becomes an incident. 4 hull/yr repaired, mishaps −10%.' },
+    { id: 'precursor_plate', type: 'armor', name: 'Precursor Plate', techReq: 'x_alloy',
+      shape: ['X'], icon: '⬛',
+      costMat: 340, buildYrs: 0.4, fx: { hullHp: 90, eventGuard: 0.12 },
+      desc: 'One cell. Ninety points of hull. Nothing humanity knows how to make behaves like this, which is the whole reason it is interesting.' },
   ];
 
   // ---------------------------------------------------------------
@@ -953,97 +1076,450 @@
   for (const s of SE.STATIONS) SE.stationById[s.id] = s;
 
   // ---------------------------------------------------------------
+  // FIELD DATA — the three kinds of evidence (js/tech.js). Flavour only;
+  // every rate lives in SE.BALANCE.knowledge. `axis` names the half of the
+  // game that produces it, and the Archive's gauges read in that order.
+  // ---------------------------------------------------------------
+  SE.FIELDS = [
+    { id: 'survey', name: 'Survey Data', icon: '🧭', color: '#7fd0ff',
+      axis: 'Charts, spectra and assays',
+      blurb: 'Probes that landed, systems on the chart, watchtowers staring',
+      desc: 'Every system a probe actually reached keeps paying: the deep field, the assay, the spectra nobody could take from Sol. Telescopes contribute a trickle for everything merely charted — but the number that matters is how many worlds you have BEEN to.' },
+    { id: 'voyage', name: 'Voyage Data', icon: '🧪', color: '#ffb35c',
+      axis: 'Ship-years in the dark',
+      blurb: 'What only a crossing can teach — and the longer, the more',
+      desc: 'Drives that ran for ninety years without a dock. Hulls that took what the interstellar medium does to a hull. There is no laboratory on Earth that reproduces a century at 8% of light, so the only way to learn it is to fly it.' },
+    { id: 'settle', name: 'Settlement Data', icon: '🌱', color: '#7fe0a0',
+      axis: 'Colony-years lived',
+      blurb: 'What a world teaches the people who have to live on it',
+      desc: 'Soil that is not soil, a year that is not a year, a disease nobody has a name for. A marginal world is a harsher teacher than a good one and pays more for it — and Sol\'s own settlements, being places people live, quietly teach a little of the same lesson.' },
+  ];
+  SE.fieldById = {};
+  for (const f of SE.FIELDS) SE.fieldById[f.id] = f;
+
+  // ---------------------------------------------------------------
+  // DOCTRINES — the permanent forks. Two techs sharing a `doctrine` group
+  // are MUTUALLY EXCLUSIVE: commissioning one forecloses the other for the
+  // rest of the run (js/tech.js SE.doctrineChosen). Both roads are good and
+  // neither is superseded by a later spine tier — that is the whole point,
+  // and the harness `tech` report's doctrine table exists to prove it.
+  // ---------------------------------------------------------------
+  SE.DOCTRINES = [
+    { id: 'runs',     name: 'The Crossing', icon: '🔥',
+      question: 'Do ships run hot, or run for ever?' },
+    { id: 'yards',    name: 'The Yards', icon: '🏗️',
+      question: 'Many ships built fast, or few ships built well?' },
+    { id: 'decks',    name: 'The Decks', icon: '🏙️',
+      question: 'How many souls per hull — or how whole they arrive?' },
+    { id: 'lifeways', name: 'The Living World', icon: '🌾',
+      question: 'Make the world feed us, or make us fit the world?' },
+    { id: 'output',   name: 'The Programme', icon: '⚙️',
+      question: 'More berths, or less waste?' },
+    { id: 'antenna',  name: 'The Great Antenna', icon: '📡',
+      question: 'See further than you will ever go — or hear sooner?' },
+  ];
+  SE.doctrineById = {};
+  for (const d of SE.DOCTRINES) SE.doctrineById[d.id] = d;
+
+  // ---------------------------------------------------------------
   // TECH TREE — a prerequisite DAG (req lists other tech ids, including
   // cross-branch). Techs mostly UNLOCK ship parts and shipyard levels
   // (parts reference techs via techReq); fx keys are passive effects:
   //   max-aggregated: research, colonyResearch, production, growth,
-  //                   buildSpeed, habTolerance, warning, yardMax
+  //                   buildSpeed, habTolerance, warning, yardMax, telescope,
+  //                   signal, shipSpeed, hullIntegrity, colonyBuild,
+  //                   dataSurvey, dataVoyage, dataSettle, stockpile
   //   min-aggregated: consumption
-  //   summed:         slipway, autoExpand
+  //   summed:         slipway, autoExpand, comfort
+  //
+  // Per-tech fields beyond the obvious:
+  //   spine     true for the five-tier backbone of a branch; false for the
+  //             side techs that hang off it (cheaper, narrower, optional)
+  //   data      FIELD DATA owed at COMMISSION — the Sol/Works pattern moved
+  //             into the Archive: pay the evidence up front, pay the theory
+  //             over the years that follow. Absent below tier 3 by design,
+  //             so the opening of the game is the opening it always was.
+  //   doctrine  group id: committing to this tech forecloses its siblings
+  //   hidden    not in the tree at all until a DISCOVERY turns it up
+  //             (js/discoveries.js). These are the only techs whose numbers
+  //             beat the tier-5 spine, and the only way to get them is to
+  //             have been somewhere.
   // ---------------------------------------------------------------
   SE.TECHS = [
-    // Propulsion — drives
-    { id: 'prop1', branch: 'Propulsion', tier: 1, name: 'Fusion Torch Drives', cost: 120, req: [],
+    // ============ PROPULSION — how fast a hull crosses the dark ============
+    { id: 'prop1', branch: 'Propulsion', tier: 1, spine: true, name: 'Fusion Torch Drives', cost: 120, req: [],
       fx: {}, desc: 'Sustained fusion burns hot enough to matter between stars.' },
-    { id: 'prop2', branch: 'Propulsion', tier: 2, name: 'Magnetoplasma Sails', cost: 420, req: ['prop1'],
+    { id: 'prop_aero', branch: 'Propulsion', tier: 1, name: 'Aerobraking Doctrine', cost: 70, req: ['prop1'],
+      fx: { shipSpeed: 1.04 }, desc: 'Shed velocity on the target\'s own atmosphere instead of on the drive. Nothing has to hoard fuel to stop any more, and everything it saves goes into the cruise.' },
+    { id: 'prop2', branch: 'Propulsion', tier: 2, spine: true, name: 'Magnetoplasma Sails', cost: 420, req: ['prop1'],
       fx: {}, desc: 'Brake on the target star\'s wind — spend the savings on cruise speed.' },
-    { id: 'prop3', branch: 'Propulsion', tier: 3, name: 'Antimatter Catalysis', cost: 1500, req: ['prop2', 'ind2'],
-      fx: {}, desc: 'Industrial antimatter production. Requires heavy orbital industry.' },
-    { id: 'prop4', branch: 'Propulsion', tier: 4, name: 'Beamed-Core Engines', cost: 5200, req: ['prop3'],
+    { id: 'prop_trim', branch: 'Propulsion', tier: 2, name: 'Continuous Trim Burns', cost: 320, req: ['prop2'],
+      fx: { shipSpeed: 1.06, dataVoyage: 1.30 }, desc: 'Stop coasting. A drive that never quite shuts down holds a course no ballistic crossing can — and a drive that never shuts down is a drive that is always reporting.' },
+    { id: 'prop3', branch: 'Propulsion', tier: 3, spine: true, name: 'Antimatter Catalysis', cost: 1500, req: ['prop2', 'ind2'],
+      data: { voyage: 30 },
+      fx: {}, desc: 'Industrial antimatter production. Requires heavy orbital industry — and drive telemetry nobody on Earth can fake.' },
+    { id: 'prop_sling', branch: 'Propulsion', tier: 3, name: 'Slingshot Cartography', cost: 900, req: ['prop2', 'com_interf'],
+      data: { survey: 20 },
+      fx: { shipSpeed: 1.05 }, desc: 'A crossing planned around every mass on the way. Costs nothing but charts, and the charts are the hard part.' },
+    { id: 'prop4', branch: 'Propulsion', tier: 4, spine: true, name: 'Beamed-Core Engines', cost: 5200, req: ['prop3'],
+      data: { voyage: 110 },
       fx: {}, desc: 'Annihilation products channeled straight out the nozzle.' },
-    { id: 'prop5', branch: 'Propulsion', tier: 5, name: 'Relativistic Ramjets', cost: 18000, req: ['prop4', 'struct4'],
-      fx: {}, desc: 'Scoop the void itself. Needs nanofactory-grade construction.' },
+    { id: 'prop_hot', branch: 'Propulsion', tier: 4, doctrine: 'runs', name: 'Overburn Protocols', cost: 3800, req: ['prop4'],
+      data: { voyage: 80 },
+      fx: { shipSpeed: 1.18 },
+      desc: 'Run the core past every margin its designers wrote down and accept what that does to a drive. The Overburn Torch is the fastest thing the programme will ever fly short of a ramjet, and nothing about it is safe.' },
+    { id: 'prop_cold', branch: 'Propulsion', tier: 4, doctrine: 'runs', name: 'Cold-Running Cores', cost: 3800, req: ['prop4'],
+      data: { voyage: 80 },
+      fx: { shipSpeed: 1.06, warning: 0.24 },
+      desc: 'Derate everything. A drive that never runs hot is a drive that is still running in year ninety — cheaper than a beamed core, and it never stops.' },
+    { id: 'prop5', branch: 'Propulsion', tier: 5, spine: true, name: 'Relativistic Ramjets', cost: 18000, req: ['prop4', 'struct4'],
+      data: { voyage: 260 },
+      fx: {}, desc: 'Scoop the void itself. Needs nanofactory-grade construction and a century of crossings to prove the intake.' },
 
-    // Structures — hulls, armor, shipyard levels, build speed
-    { id: 'struct1', branch: 'Structures', tier: 1, name: 'Orbital Assembly Yards', cost: 110, req: [],
-      fx: { yardMax: 3, buildSpeed: 1.2 }, desc: 'Proper zero-g slipways. Shipyard upgradable to level 3.' },
-    { id: 'struct2', branch: 'Structures', tier: 2, name: 'Modular Megastructures', cost: 400, req: ['struct1'],
-      fx: { yardMax: 4, buildSpeed: 1.5 }, desc: 'Truss-and-node construction at any scale. Shipyard to level 4.' },
-    { id: 'struct3', branch: 'Structures', tier: 3, name: 'Orbital Drydocks', cost: 1450, req: ['struct2'],
-      fx: { yardMax: 5, buildSpeed: 2, slipway: 1 }, desc: 'Enclosed docks for city-scale hulls. Shipyard to level 5, +1 slipway.' },
-    { id: 'struct4', branch: 'Structures', tier: 4, name: 'Nanofactory Yards', cost: 5000, req: ['struct3', 'ind3'],
-      fx: { yardMax: 6, buildSpeed: 3, slipway: 1 }, desc: 'Hulls that assemble themselves. Shipyard to level 6, +1 slipway.' },
-    { id: 'struct5', branch: 'Structures', tier: 5, name: 'Colonial Shipyards', cost: 15000, req: ['struct4'],
-      fx: { buildSpeed: 4, autoExpand: 1 }, desc: 'Mature colonies lay down their own arks and expand without Earth.' },
+    // ============ STRUCTURES — hulls, yards, slipways, build speed ============
+    { id: 'struct1', branch: 'Structures', tier: 1, spine: true, name: 'Orbital Assembly Yards', cost: 110, req: [],
+      fx: { yardMax: 3, buildSpeed: 1.2 }, desc: 'Proper zero-g slipways: a keel can be laid without fighting a gravity well for every tonne of it.' },
+    { id: 'struct_prefab', branch: 'Structures', tier: 1, name: 'Prefabricated Foundations', cost: 65, req: ['struct1'],
+      fx: { colonyBuild: 1.10 }, desc: 'Standard footings, standard spans, shipped flat. The one Structures tech that helps out there rather than here.' },
+    // ---- the SURVIVABILITY road ----
+    // Armour and damage control used to be riders bolted onto the three
+    // shipyard-level techs, which is why Structures read as "hulls and yards"
+    // and a card announcing a shipyard level also handed you three unrelated
+    // parts. They are their own line now: shield the hull, then crew it, then
+    // stop hitting it at all.
+    { id: 'struct_shield', branch: 'Structures', tier: 1, name: 'Debris Shielding', cost: 75, req: ['struct1'],
+      fx: { warning: 0.05 }, desc: 'At a fraction of light speed a paint fleck is an artillery shell. The answer is not a thicker wall — it is a sacrificial one, standing off the hull.' },
+    { id: 'struct_dc', branch: 'Structures', tier: 1, name: 'Damage Control Doctrine', cost: 90, req: ['struct_shield'],
+      fx: { warning: 0.12 }, desc: 'Nobody is coming. Whatever breaks in year forty is fixed by the people who are already aboard, with what is already aboard.' },
+    { id: 'struct2', branch: 'Structures', tier: 2, spine: true, name: 'Modular Megastructures', cost: 400, req: ['struct1'],
+      fx: { yardMax: 4, buildSpeed: 1.5 }, desc: 'Truss-and-node construction at any scale: the same joint holds a gantry or a city.' },
+    { id: 'struct_shell', branch: 'Structures', tier: 2, name: 'Monocoque Shells', cost: 300, req: ['struct2'],
+      fx: { hullIntegrity: 1.20 }, desc: 'One continuous load path instead of forty bolted ones — and no seam for the void to work at.' },
+    { id: 'struct3', branch: 'Structures', tier: 3, spine: true, name: 'Orbital Drydocks', cost: 1450, req: ['struct2'],
+      data: { voyage: 25 },
+      fx: { yardMax: 5, buildSpeed: 2, slipway: 1 }, desc: 'Enclosed docks big enough to hold a city-scale hull still while it is worked on.' },
+    { id: 'struct_slip', branch: 'Structures', tier: 3, name: 'Parallel Slipways', cost: 1100, req: ['struct3'],
+      data: { voyage: 15 },
+      fx: { slipway: 1 }, desc: 'Two keels down at once in the space one used to need.' },
+    { id: 'struct_field', branch: 'Structures', tier: 3, name: 'Active Deflection', cost: 950, req: ['struct3', 'struct_dc'],
+      data: { voyage: 15 },
+      fx: { warning: 0.22 }, desc: 'Stop absorbing the impact and start refusing it. A charged screen standing a hundred metres off the bow, sweeping the path clear.' },
+    { id: 'struct4', branch: 'Structures', tier: 4, spine: true, name: 'Nanofactory Yards', cost: 5000, req: ['struct3', 'ind3'],
+      data: { voyage: 100 },
+      fx: { yardMax: 6, buildSpeed: 3, slipway: 1 }, desc: 'Hulls that assemble themselves out of feedstock and a drawing.' },
+    { id: 'struct_emit', branch: 'Structures', tier: 4, name: 'Field Emitters', cost: 3400, req: ['struct4', 'struct_field'],
+      data: { voyage: 60 },
+      fx: { warning: 0.32 }, desc: 'The screen no longer needs the mast. Nanofactory-era emitters do the same work from a fraction of the frame — and the space they give back is the real prize.' },
+    { id: 'struct_std', branch: 'Structures', tier: 4, doctrine: 'yards', name: 'Standard Pattern Fleets', cost: 4200, req: ['struct4'],
+      data: { voyage: 70 },
+      fx: { buildSpeed: 3.6, slipway: 1 },
+      desc: 'One drawing, ten thousand times. The fleet is identical, replaceable, and out of the yard before the argument about it finishes.' },
+    { id: 'struct_bespoke', branch: 'Structures', tier: 4, doctrine: 'yards', name: 'Bespoke Hull Craft', cost: 4200, req: ['struct4'],
+      data: { voyage: 70 },
+      fx: { hullIntegrity: 1.55, comfort: 5 },
+      desc: 'Every hull drawn for its own crossing, by people who will be dead before it lands.' },
+    { id: 'struct5', branch: 'Structures', tier: 5, spine: true, name: 'Colonial Shipyards', cost: 15000, req: ['struct4'],
+      data: { settle: 260 },
+      fx: { buildSpeed: 4, autoExpand: 1 }, desc: 'A colony that can build what carried it there stops being a destination and becomes a departure point.' },
+    { id: 'struct_screen', branch: 'Structures', tier: 5, name: 'Standing Screens', cost: 12500, req: ['struct_emit', 'struct5'],
+      data: { voyage: 200 },
+      fx: { warning: 0.45 },
+      desc: 'The screen stops being something you raise. It is simply on, from the day the keel is laid to the day the hull is broken up at the other end, and the crew forgets it is there.' },
+    { id: 'struct_self', branch: 'Structures', tier: 5, name: 'Self-Assembling Frames', cost: 12000, req: ['struct5'],
+      data: { voyage: 170 },
+      fx: { buildSpeed: 5, colonyBuild: 1.35 }, desc: 'A frame that unfolds itself out of a shipping canister — the first structure tech that builds cities as readily as hulls.' },
 
-    // Habitation — hab & ecology modules
-    { id: 'hab1', branch: 'Habitation', tier: 1, name: 'Rotational Habitats', cost: 100, req: [],
+    // ============ HABITATION — who survives the crossing, and how whole ============
+    { id: 'hab1', branch: 'Habitation', tier: 1, spine: true, name: 'Rotational Habitats', cost: 100, req: [],
       fx: {}, desc: 'Spin gravity keeps bones, babies and morale intact.' },
-    { id: 'hab2', branch: 'Habitation', tier: 2, name: 'Closed-Loop Ecology', cost: 380, req: ['hab1', 'bio1'],
+    { id: 'hab_ward', branch: 'Habitation', tier: 1, name: 'Hydroponic Wardrooms', cost: 70, req: ['hab1'],
+      fx: { comfort: 3 }, desc: 'Green things where people eat. Absurdly cheap, and every crossing since has kept them.' },
+    { id: 'hab2', branch: 'Habitation', tier: 2, spine: true, name: 'Closed-Loop Ecology', cost: 380, req: ['hab1', 'bio1'],
       fx: {}, desc: 'A ship that grows its own air and food. Builds on hydroponics.' },
-    { id: 'hab3', branch: 'Habitation', tier: 3, name: 'Arcology Hulls', cost: 1400, req: ['hab2'],
+    { id: 'hab_school', branch: 'Habitation', tier: 2, name: 'Shipboard Schooling', cost: 300, req: ['hab1'],
+      fx: { comfort: 4 }, desc: 'The third generation aboard has never seen a horizon and has to be taught what one is for — and taught the work waiting at the other end.' },
+    { id: 'hab3', branch: 'Habitation', tier: 3, spine: true, name: 'Arcology Hulls', cost: 1400, req: ['hab2'],
+      data: { voyage: 22 },
       fx: {}, desc: 'Habitation at urban density without urban despair.' },
-    { id: 'hab4', branch: 'Habitation', tier: 4, name: 'Generation Domes', cost: 4800, req: ['hab3', 'struct3'],
+    { id: 'hab_dense', branch: 'Habitation', tier: 3, doctrine: 'decks', name: 'Density Codes', cost: 1200, req: ['hab3'],
+      data: { voyage: 30 },
+      fx: {},
+      desc: 'Rewrite what a person needs downward until the arithmetic works. You will land more people than anyone else, and they will remember the crossing.' },
+    { id: 'hab_sanct', branch: 'Habitation', tier: 3, doctrine: 'decks', name: 'Sanctuary Decks', cost: 1200, req: ['hab3'],
+      data: { voyage: 30 },
+      fx: { comfort: 5 },
+      desc: 'Rewrite it upward instead. Fewer arrive, and they arrive whole — and a whole crew has children on the way.' },
+    { id: 'hab4', branch: 'Habitation', tier: 4, spine: true, name: 'Generation Domes', cost: 4800, req: ['hab3', 'struct3'],
+      data: { voyage: 95 },
       fx: {}, desc: 'Landscapes under glass. Needs drydock-scale construction.' },
-    { id: 'hab5', branch: 'Habitation', tier: 5, name: 'Worldship Design', cost: 16000, req: ['hab4', 'struct4'],
+    { id: 'hab_grav', branch: 'Habitation', tier: 4, name: 'Variable-Gravity Decks', cost: 3600, req: ['hab4'],
+      data: { settle: 60 },
+      fx: { comfort: 6, habTolerance: 0.06 }, desc: 'Raise the children at the gravity of the world they are going to, not the one they left.' },
+    { id: 'hab5', branch: 'Habitation', tier: 5, spine: true, name: 'Worldship Design', cost: 16000, req: ['hab4', 'struct4'],
+      data: { settle: 280 },
       fx: {}, desc: 'The voyage stops being a sacrifice.' },
+    { id: 'hab_mem', branch: 'Habitation', tier: 5, name: 'The Long Memory', cost: 13000, req: ['hab5', 'com4'],
+      data: { voyage: 200 },
+      fx: { comfort: 8, colonyResearch: 5, dataVoyage: 1.50 },
+      desc: 'An archive, a liturgy and a school that survive twelve generations without anyone alive remembering why — and colonies that land still knowing what they were sent to do.' },
 
-    // Biotech — colony food, consumption, habitability (the OTHER path to
-    // self-sufficiency: marginal worlds are hopeless without this branch)
-    { id: 'bio1', branch: 'Biotech', tier: 1, name: 'Hydroponic Mastery', cost: 100, req: [],
-      fx: { growth: 1.2, consumption: 0.9 }, desc: 'Colony food yield ×1.2, supply needs −10%.' },
-    { id: 'bio2', branch: 'Biotech', tier: 2, name: 'Cryogenic Seedbanks', cost: 370, req: ['bio1'],
-      fx: { growth: 1.45, consumption: 0.8, habTolerance: 0.04 }, desc: 'Food yield ×1.45, needs −20%, +4% habitability everywhere.' },
-    { id: 'bio3', branch: 'Biotech', tier: 3, name: 'Gene-Tailored Crops', cost: 1350, req: ['bio2'],
-      fx: { growth: 1.9, consumption: 0.65, habTolerance: 0.10 }, desc: 'Food yield ×1.9, needs −35%, +10% habitability.' },
-    { id: 'bio4', branch: 'Biotech', tier: 4, name: 'Terraforming Microbes', cost: 4700, req: ['bio3', 'ind3'],
-      fx: { growth: 2.5, consumption: 0.5, habTolerance: 0.18 }, desc: 'Food yield ×2.5, needs −50%, +18% habitability. Needs industrial seeding.' },
-    { id: 'bio5', branch: 'Biotech', tier: 5, name: 'Panspecies Adaptation', cost: 16500, req: ['bio4'],
-      fx: { growth: 3.2, consumption: 0.35, habTolerance: 0.3 }, desc: 'Food yield ×3.2, needs −65%, +30% habitability.' },
+    // ============ BIOTECH — food, tolerance, and the road off Earth's leash ============
+    { id: 'bio1', branch: 'Biotech', tier: 1, spine: true, name: 'Hydroponic Mastery', cost: 100, req: [],
+      fx: { growth: 1.2, consumption: 0.9 }, desc: 'Soil is optional. Water, light and a nutrient loop are not.' },
+    { id: 'bio_soil', branch: 'Biotech', tier: 1, name: 'Regolith Pedology', cost: 80, req: ['bio1'],
+      fx: { dataSettle: 1.25 }, desc: 'A discipline for reading dirt that was never alive — the first tech that makes the frontier teach faster.' },
+    { id: 'bio2', branch: 'Biotech', tier: 2, spine: true, name: 'Cryogenic Seedbanks', cost: 370, req: ['bio1'],
+      fx: { growth: 1.45, consumption: 0.8, habTolerance: 0.04 }, desc: 'Every crop humanity has ever domesticated, kept at absolute zero against the day a world needs it.' },
+    { id: 'bio_med', branch: 'Biotech', tier: 2, name: 'Frontier Medicine', cost: 330, req: ['bio1', 'hab1'],
+      fx: { comfort: 3, colonyBuild: 1.06 }, desc: 'Field surgery, gene screening and a pharmacy that fits in a crate. Healthy hands are hands.' },
+    { id: 'bio3', branch: 'Biotech', tier: 3, spine: true, name: 'Gene-Tailored Crops', cost: 1350, req: ['bio2'],
+      data: { settle: 30 },
+      fx: { growth: 1.9, consumption: 0.65, habTolerance: 0.10 }, desc: 'Stop shipping Earth\'s crops and start drawing the crop the world in front of you would have evolved.' },
+    { id: 'bio_yield', branch: 'Biotech', tier: 3, doctrine: 'lifeways', name: 'Saturation Agronomy', cost: 2400, req: ['bio3'],
+      data: { settle: 55 },
+      fx: { growth: 2.9, dataSettle: 1.40 },
+      desc: 'Make the world feed us. Every hectare driven to its theoretical ceiling and held there, by farms so heavily instrumented that they are themselves the experiment.' },
+    { id: 'bio_tol', branch: 'Biotech', tier: 3, doctrine: 'lifeways', name: 'Xenoadaptive Medicine', cost: 2400, req: ['bio3'],
+      data: { settle: 55 },
+      fx: { habTolerance: 0.24, comfort: 6, colonyBuild: 1.18 },
+      desc: 'Make us fit the world. Stop fighting the biosphere and edit the colonists instead. The food problem is unchanged; the people are not.' },
+    { id: 'bio4', branch: 'Biotech', tier: 4, spine: true, name: 'Terraforming Microbes', cost: 4700, req: ['bio3', 'ind3'],
+      data: { settle: 120 },
+      fx: { growth: 2.5, consumption: 0.5, habTolerance: 0.18 }, desc: 'Seed the atmosphere and wait a century. Needs industrial-scale seeding to reach a whole sky.' },
+    { id: 'bio_cryo', branch: 'Biotech', tier: 4, name: 'Deep Cryonics', cost: 4000, req: ['bio4', 'hab2'],
+      data: { voyage: 90 },
+      fx: {}, desc: 'A crossing you sleep through, at a cost in years of life nobody discusses in the brochure.' },
+    { id: 'bio5', branch: 'Biotech', tier: 5, spine: true, name: 'Panspecies Adaptation', cost: 16500, req: ['bio4'],
+      data: { settle: 340 },
+      fx: { growth: 3.2, consumption: 0.35, habTolerance: 0.3 }, desc: 'Humanity stops being one species with one tolerance and becomes a genus that fits wherever it lands.' },
+    { id: 'bio_world', branch: 'Biotech', tier: 5, name: 'Living Worlds', cost: 14000, req: ['bio5'],
+      data: { settle: 300 },
+      fx: { colonyBuild: 1.30, dataSettle: 1.60 }, desc: 'A biosphere that builds for you: engineered forests that lay down structure, reefs that make cement.' },
 
-    // Industry — production, bulk freight
-    { id: 'ind1', branch: 'Industry', tier: 1, name: 'Asteroid Mining', cost: 105, req: [],
-      fx: { production: 1.3 }, desc: 'Earth & colony production ×1.3.' },
-    { id: 'ind2', branch: 'Industry', tier: 2, name: 'Lunar Mass Drivers', cost: 390, req: ['ind1'],
-      fx: { production: 1.7 }, desc: 'Production ×1.7.' },
-    { id: 'ind3', branch: 'Industry', tier: 3, name: 'Automated Foundries', cost: 1400, req: ['ind2'],
-      fx: { production: 2.4 }, desc: 'Production ×2.4.' },
-    { id: 'ind4', branch: 'Industry', tier: 4, name: 'Dyson Swarm Seeds', cost: 4900, req: ['ind3', 'prop3'],
-      fx: { production: 3.6 }, desc: 'Production ×3.6. Needs antimatter-era launch capacity.' },
-    { id: 'ind5', branch: 'Industry', tier: 5, name: 'Matter Compilers', cost: 17000, req: ['ind4'],
-      fx: { production: 5.5 }, desc: 'Production ×5.5.' },
+    // ============ INDUSTRY — what the programme can afford ============
+    { id: 'ind1', branch: 'Industry', tier: 1, spine: true, name: 'Asteroid Mining', cost: 105, req: [],
+      fx: { production: 1.3 }, desc: 'The metal was never down a gravity well. It was always up here, waiting to be caught.' },
+    { id: 'ind_logi', branch: 'Industry', tier: 1, name: 'Standard Containerisation', cost: 85, req: ['ind1'],
+      fx: {}, desc: 'A box everything fits in, and a frame everything bolts to — for the corners a pod will never fit.' },
+    { id: 'ind2', branch: 'Industry', tier: 2, spine: true, name: 'Lunar Mass Drivers', cost: 390, req: ['ind1'],
+      fx: { production: 1.7 }, desc: 'A rail down the side of a crater and a shallow enough well to throw the cargo out of.' },
+    { id: 'ind_auto', branch: 'Industry', tier: 2, name: 'Autonomous Prospectors', cost: 340, req: ['ind1'],
+      fx: { dataSurvey: 1.25 }, desc: 'Machines that land, dig, assay and transmit without waiting to be told — so every probe you have already flown is worth more.' },
+    { id: 'ind3', branch: 'Industry', tier: 3, spine: true, name: 'Automated Foundries', cost: 1400, req: ['ind2'],
+      data: { settle: 25 },
+      fx: { production: 2.4 }, desc: 'A foundry with nobody in it, running the shift nobody wants, for as long as there is feedstock.' },
+    { id: 'ind_speed', branch: 'Industry', tier: 3, doctrine: 'output', name: 'Just-In-Time Yards', cost: 2200, req: ['ind3'],
+      data: { settle: 45 },
+      fx: { slipway: 2, buildSpeed: 2.6 },
+      desc: 'Nothing is stockpiled and nothing waits. The programme lays down more keels than it can quite justify.' },
+    { id: 'ind_thrift', branch: 'Industry', tier: 3, doctrine: 'output', name: 'Total Reclamation', cost: 2200, req: ['ind3'],
+      data: { settle: 45 },
+      fx: { consumption: 0.5, production: 2.9, dataSettle: 1.30 },
+      desc: 'There is no waste stream, only feedstock nobody has sorted yet — and a programme that needs a whole tier less than its own era says it should.' },
+    { id: 'ind4', branch: 'Industry', tier: 4, spine: true, name: 'Dyson Swarm Seeds', cost: 4900, req: ['ind3', 'prop3'],
+      data: { settle: 105 },
+      fx: { production: 3.6 }, desc: 'The first mirrors of a shell around the Sun. Needs antimatter-era launch capacity to put them there.' },
+    { id: 'ind_ns', branch: 'Industry', tier: 4, name: 'Nucleosynthesis Plants', cost: 4400, req: ['ind4'],
+      data: { settle: 90 },
+      fx: { production: 4.4 }, desc: 'Stop looking for the element and make it.' },
+    { id: 'ind5', branch: 'Industry', tier: 5, spine: true, name: 'Matter Compilers', cost: 17000, req: ['ind4'],
+      data: { settle: 300 },
+      fx: { production: 5.5 }, desc: 'Feedstock in, anything out. Scarcity becomes a scheduling problem.' },
+    { id: 'ind_selfrep', branch: 'Industry', tier: 5, name: 'Self-Replicating Foundries', cost: 15000, req: ['ind5', 'struct5'],
+      data: { settle: 320 },
+      fx: { production: 7.0, colonyBuild: 1.50 }, desc: 'A foundry whose first product is another foundry — the point at which the programme stops being paid for and starts paying.' },
 
-    // Communications — research, colony feedback, mishap warning, the
-    // observing power that decides how much of the sky is even on the chart
-    // (fx.telescope multiplies every detection radius in BALANCE.survey), and
-    // fx.signal: HOW OLD THE NEWS IS (js/comms.js). Signal speed starts BELOW
-    // c — a store-and-forward laser link does not travel as the crow flies —
-    // reaches true lightspeed at the quantum buoys, and only the last two
-    // exotic tiers pass c at all. It never removes the lag, only shortens it.
-    { id: 'com1', branch: 'Communications', tier: 1, name: 'Deep Space Network II', cost: 90, req: [],
-      fx: { research: 1.2, warning: 0.05, telescope: 1.4, signal: 0.70 }, desc: 'Earth research ×1.2, ship mishaps −5%, survey horizon ×1.4, signal 0.70c.' },
-    { id: 'com2', branch: 'Communications', tier: 2, name: 'Laser Relay Chains', cost: 350, req: ['com1'],
-      fx: { research: 1.45, warning: 0.12, colonyResearch: 1.5, telescope: 1.9, signal: 0.85 }, desc: 'Research ×1.45, mishaps −12%, colony science ×1.5, horizon ×1.9, signal 0.85c.' },
-    { id: 'com3', branch: 'Communications', tier: 3, name: 'Quantum Buoy Network', cost: 1300, req: ['com2'],
-      fx: { research: 1.8, warning: 0.22, colonyResearch: 2.5, telescope: 2.6, signal: 1.00 }, desc: 'Research ×1.8, mishaps −22%, colony science ×2.5, horizon ×2.6. Signal reaches 1.00c — true lightspeed at last.' },
-    { id: 'com4', branch: 'Communications', tier: 4, name: 'Interstellar Internet', cost: 4600, req: ['com3'],
-      fx: { research: 2.4, warning: 0.32, colonyResearch: 4, telescope: 3.6, signal: 1.60 }, desc: 'Research ×2.4, mishaps −32%, colony science ×4, horizon ×3.6, signal 1.60c.' },
-    { id: 'com5', branch: 'Communications', tier: 5, name: 'Tachyon Beacons', cost: 15500, req: ['com4'],
-      fx: { research: 3.2, warning: 0.45, colonyResearch: 7, telescope: 5, signal: 3.00 }, desc: 'Research ×3.2, mishaps −45%, colony science ×7, horizon ×5, signal 3.00c.' },
+    // ============ COMMUNICATIONS — science, the chart, and how old the news is ============
+    // fx.telescope multiplies every detection radius in BALANCE.survey;
+    // fx.signal is HOW OLD THE NEWS IS (js/comms.js). Signal starts BELOW c —
+    // a store-and-forward laser link does not travel as the crow flies —
+    // reaches true lightspeed at the quantum buoys, and only the exotic tiers
+    // pass it. It never removes the lag, only shortens it.
+    // Communications is THREE ROADS off one trunk, not one mandatory column.
+    // It used to be five spine nodes each carrying four or five keys across
+    // four unrelated systems — Earth labs, colony labs, ship mishap rates,
+    // the survey horizon and signal speed — which is why it was never a
+    // decision: it was compulsory for four separate reasons at every tier.
+    //
+    //   SPINE (com1…com5)  the ARCHIVE itself: research, colony science, and
+    //                      how many programmes can run at once
+    //   OBSERVATION        the CHART: telescope + survey data, ending at
+    //                      The Long Eye
+    //   SIGNAL             how old the news is: signal speed, ending at
+    //                      The Short Wire
+    //
+    // 📡 The Great Antenna therefore stops being a fork bolted onto a spine
+    // that already did both jobs. It is the moment two roads you have been
+    // running side by side demand that you pick one.
+    //
+    // `warning` (ship mishaps) left the branch entirely — it lives on the
+    // Structures survivability road above, where a hull that does not get hit
+    // is a thing you BUILT rather than a thing you transmitted.
+    { id: 'com1', branch: 'Communications', tier: 1, spine: true, name: 'Deep Space Network II', cost: 90, req: [],
+      fx: { research: 1.2 }, desc: 'Bigger dishes, colder receivers, and a schedule that assumes the answer will take years to come back. Everything humanity later points at the dark starts here.' },
+    { id: 'com_arch', branch: 'Communications', tier: 1, name: 'The Great Archive', cost: 80, req: ['com1'],
+      fx: { stockpile: 3 }, desc: 'Somewhere to put a result nobody has a use for yet, so it is still there when somebody does.' },
+    { id: 'com2', branch: 'Communications', tier: 2, spine: true, name: 'Automated Data Reduction', cost: 350, req: ['com1'],
+      fx: { research: 1.45, colonyResearch: 1.5 }, desc: 'The bottleneck was never the instrument. It was the six years of graduate students standing between the instrument and an answer.' },
+    { id: 'com3', branch: 'Communications', tier: 3, spine: true, name: 'Standing Research Cadres', cost: 1300, req: ['com2'],
+      data: { survey: 28 },
+      fx: { research: 1.8, colonyResearch: 2.5, programmes: 1 },
+      desc: 'Permanent institutes with their own budgets and their own quarrels. For the first time the Archive can chase two questions at once instead of arguing about which one comes first.' },
+    { id: 'com4', branch: 'Communications', tier: 4, spine: true, name: 'The Interstellar Academy', cost: 4600, req: ['com3'],
+      data: { survey: 115 },
+      fx: { research: 2.4, colonyResearch: 4 }, desc: 'One faculty, spread over four star systems, that has never once been in the same room and has never needed to be.' },
+    { id: 'com5', branch: 'Communications', tier: 5, spine: true, name: 'Continuous Peer Networks', cost: 15500, req: ['com4'],
+      data: { survey: 330 },
+      fx: { research: 3.2, colonyResearch: 7, programmes: 1 },
+      desc: 'Every result anyone anywhere has ever produced, checked by everyone else, on a rolling basis, forever. Knowledge stops being a series of announcements and becomes a standing condition.' },
+    { id: 'com_cog', branch: 'Communications', tier: 5, name: 'Distributed Cognition', cost: 14000, req: ['com5'],
+      data: { survey: 300 },
+      fx: { research: 4.2, colonyResearch: 10, stockpile: 8 }, desc: 'One mind, running on every archive humanity has ever built, as fast as light between them allows.' },
+
+    // ---- the OBSERVATION road: what you can SEE ----
+    // The only line in the game that widens the survey horizon. It runs
+    // parallel to the Archive spine and ends at The Long Eye.
+    { id: 'obs1', branch: 'Communications', tier: 1, name: 'Wide-Field Survey Optics', cost: 85, req: ['com1'],
+      fx: { telescope: 1.4 }, desc: 'Stop staring at the stars somebody already named and photograph the whole sky instead, one strip a night, forever.' },
+    { id: 'com_interf', branch: 'Communications', tier: 2, name: 'Long-Baseline Interferometry', cost: 320, req: ['obs1'],
+      fx: { telescope: 2.2, dataSurvey: 1.20 }, desc: 'Two dishes a light-hour apart are one dish a light-hour across — and you never launched a thing.' },
+    { id: 'com_dopp', branch: 'Communications', tier: 3, name: 'Doppler Cartography', cost: 1200, req: ['com_interf'],
+      data: { survey: 25 },
+      fx: { telescope: 3.0, dataSurvey: 1.35 }, desc: 'Read a system\'s whole architecture off the wobble of its star — the cheapest way to make probes you already flew worth more.' },
+    { id: 'obs4', branch: 'Communications', tier: 4, name: 'Synthetic Aperture Arrays', cost: 4200, req: ['com_dopp'],
+      data: { survey: 100 },
+      fx: { telescope: 3.6 }, desc: 'A hundred small mirrors flying in formation, holding station to a wavelength, behaving as one mirror nobody could ever have launched.' },
+    { id: 'com_eye', branch: 'Communications', tier: 4, doctrine: 'antenna', name: 'The Long Eye', cost: 4300, req: ['obs4'],
+      data: { survey: 90 },
+      fx: { telescope: 6.5, dataSurvey: 1.60 },
+      desc: 'Point everything humanity owns outward and leave it there. You will chart the far half of the galaxy, and hear about your own colonies exactly as late as you do now.' },
+    { id: 'obs5', branch: 'Communications', tier: 5, name: 'The Deep Field Programme', cost: 14500, req: ['obs4'],
+      data: { survey: 300 },
+      fx: { telescope: 5 }, desc: 'Aim at an empty patch of sky and hold it for eleven years. What comes back is a catalogue nobody expected and a queue of destinations for the next three centuries.' },
+
+    // ---- the SIGNAL road: how old the news is ----
+    // fx.signal is the age of every dispatch (js/comms.js). It starts BELOW c
+    // — a store-and-forward laser link does not travel as the crow flies —
+    // reaches true lightspeed at the quantum buoys, and only the exotic tiers
+    // pass it. It never removes the lag, only shortens it.
+    { id: 'sig1', branch: 'Communications', tier: 1, name: 'Beam Steering', cost: 85, req: ['com1'],
+      fx: { signal: 0.70 }, desc: 'Aim at where the receiver will be, not where it was. Most of the old lag was never distance — it was waiting for the next scheduled pass.' },
+    { id: 'sig2', branch: 'Communications', tier: 2, name: 'Laser Relay Chains', cost: 330, req: ['sig1'],
+      fx: { signal: 0.85 }, desc: 'A chain of stations that catch a beam and throw it onward. Nothing travels faster; it simply stops having to shout.' },
+    { id: 'sig3', branch: 'Communications', tier: 3, name: 'Quantum Buoy Network', cost: 1250, req: ['sig2'],
+      data: { survey: 25 },
+      fx: { signal: 1.00 }, desc: 'Entangled buoys strung along every lane. The link finally travels in a straight line and no longer waits to be relayed — which is as fast as physics has ever allowed.' },
+    { id: 'sig4', branch: 'Communications', tier: 4, name: 'Interstellar Internet', cost: 4400, req: ['sig3'],
+      data: { survey: 100 },
+      fx: { signal: 1.60 }, desc: 'Not a link between two places any more, but a network that routes around whatever is in the way.' },
+    { id: 'com_wire', branch: 'Communications', tier: 4, doctrine: 'antenna', name: 'The Short Wire', cost: 4300, req: ['sig4'],
+      data: { survey: 90 },
+      fx: { signal: 3.60, colonyResearch: 5 },
+      desc: 'Point everything inward instead. The Director\'s writ runs half again as far as any beacon will ever carry it, and the far sky stays dark.' },
+    { id: 'sig5', branch: 'Communications', tier: 5, name: 'Tachyon Beacons', cost: 14800, req: ['sig4'],
+      data: { survey: 300 },
+      fx: { signal: 3.00 }, desc: 'Something that was never supposed to carry information does. The lag does not go away — it stops being the thing that decides what you can do.' },
+
+    // ============ THE FOUND THINGS ============
+    // Not in the tree until a DISCOVERY turns them up (js/discoveries.js).
+    // These are the ONLY techs whose numbers beat the tier-5 spine, and the
+    // only way to reach them is to have been somewhere.
+    { id: 'x_alloy', branch: 'Structures', tier: 4, hidden: true, name: 'Precursor Alloys', cost: 3000, req: ['struct3'],
+      data: { voyage: 50 },
+      fx: { hullIntegrity: 1.80 },
+      desc: 'The salvage would not yield to anything in the catalogue. Twenty years later, a foundry can make it.' },
+    { id: 'x_spore', branch: 'Biotech', tier: 4, hidden: true, name: 'Cryptobiotic Spores', cost: 3200, req: ['bio3'],
+      data: { settle: 60 },
+      fx: { growth: 3.4, habTolerance: 0.22 },
+      desc: 'Something on that world had already solved the problem, and had been solving it for two billion years.' },
+    { id: 'x_signal', branch: 'Communications', tier: 4, hidden: true, name: 'The Persistent Signal', cost: 3400, req: ['sig3'],
+      data: { survey: 60 },
+      fx: { signal: 2.20, telescope: 4.2, research: 2.8 },
+      desc: 'It is not a message and it is not natural, and the third thing it is has kept the Archive busy for a century.' },
+    { id: 'x_lens', branch: 'Communications', tier: 3, hidden: true, name: 'Gravitational Lens Astronomy', cost: 1600, req: ['com_interf'],
+      data: { survey: 30 },
+      fx: { telescope: 3.4, dataSurvey: 1.50 },
+      desc: 'Use the star itself as the objective, for the price of standing in exactly the right place.' },
+    { id: 'x_drift', branch: 'Propulsion', tier: 3, hidden: true, name: 'Drift Navigation', cost: 1500, req: ['prop2'],
+      data: { voyage: 30 },
+      fx: { shipSpeed: 1.08, warning: 0.15, dataVoyage: 1.40 },
+      desc: 'A century of logs from a crossing nobody planned, reduced to a method.' },
   ];
 
   SE.TECH_BRANCHES = ['Propulsion', 'Structures', 'Habitation', 'Biotech', 'Industry', 'Communications'];
   SE.BRANCH_ICONS = { Propulsion: '🚀', Structures: '🔧', Habitation: '🏠', Communications: '📡', Biotech: '🧬', Industry: '🏭' };
+
+  // ---------------------------------------------------------------
+  // DISCOVERIES (js/discoveries.js) — what the galaxy teaches you that you
+  // did not set out to learn. Every one is triggered by something ARRIVING
+  // somewhere, or by a slow ambient roll that does not turn at all until
+  // there is something out there to turn it.
+  //   trigger  'survey' | 'landfall' | 'crossing' | 'ambient'
+  //   w        weight within its trigger
+  //   need     optional predicate name checked against the context
+  //   data     field data granted
+  //   research one-off research points granted
+  //   unlock   a hidden tech id put on the tree, forever
+  //   once     true if it can only ever fire a single time in a run
+  // ---------------------------------------------------------------
+  SE.DISCOVERIES = [
+    // — from a probe completing a survey —
+    { id: 'deepfield', trigger: 'survey', w: 24, name: 'A deeper field', icon: '🔭',
+      data: { survey: 18 },
+      desc: 'The probe kept its aperture open for eleven years after it had finished the job nobody had told it to stop.' },
+    { id: 'assay', trigger: 'survey', w: 20, name: 'An impossible assay', icon: '⛏️',
+      data: { survey: 10 }, research: 90,
+      desc: 'The crust reads wrong. Every geologist on Earth spends a decade being wrong about why.' },
+    { id: 'lensing', trigger: 'survey', w: 10, once: true, need: 'heavyStar', unlock: 'x_lens',
+      name: 'The star as a lens', icon: '🌟',
+      data: { survey: 20 },
+      desc: 'Standing behind that much mass, the probe returned an image of something forty light-years further on — sharper than anything Sol has ever resolved.' },
+    { id: 'beacon', trigger: 'survey', w: 8, once: true, unlock: 'x_signal',
+      name: 'Something is transmitting', icon: '📻',
+      data: { survey: 24 },
+      desc: 'A carrier, modulated, repeating on a period of 19 years, from a system with nothing in it. The Archive has been arguing about it ever since.' },
+    { id: 'living', trigger: 'survey', w: 12, once: true, need: 'livingWorld', unlock: 'x_spore',
+      name: 'It is already alive', icon: '🧬',
+      data: { survey: 12, settle: 20 },
+      desc: 'Not ruins. Not chemistry that looks like life. Life — older than the Sun, and entirely uninterested in us.' },
+
+    // — from a colony being founded —
+    { id: 'groundtruth', trigger: 'landfall', w: 30, name: 'Ground truth', icon: '🌱',
+      data: { settle: 30 },
+      desc: 'Everything the probes said was true and none of it was the point. The first year of actually standing there rewrites the manual.' },
+    { id: 'pharma', trigger: 'landfall', w: 18, name: 'Something in the soil', icon: '💊',
+      data: { settle: 18 }, research: 140,
+      desc: 'A compound that should not exist, in a bacterium that should not either, doing something to human tissue that Earth\'s pharmacopeia spends fifty years catching up with.' },
+    { id: 'ruins', trigger: 'landfall', w: 10, once: true, unlock: 'x_alloy',
+      name: 'Somebody was here', icon: '🏛️',
+      data: { settle: 20, survey: 15 },
+      desc: 'Regular. Load-bearing. Not ours, and not recent. The alloy is the part that matters — nothing in the catalogue will cut it.' },
+
+    // — from a long crossing ending —
+    { id: 'logs', trigger: 'crossing', w: 30, name: 'Ninety years of logs', icon: '📓',
+      data: { voyage: 22 },
+      desc: 'Every bearing, every micrometeorite, every hour the drive spent out of tolerance. Nobody could have simulated it and now nobody has to.' },
+    { id: 'medium', trigger: 'crossing', w: 20, name: 'The medium is not empty', icon: '🌫️',
+      data: { voyage: 14 }, research: 120,
+      desc: 'The interstellar medium did something to the leading edge of the hull that eighty years of laboratory work had said it would not.' },
+    { id: 'drift', trigger: 'crossing', w: 9, once: true, unlock: 'x_drift',
+      name: 'The long drift', icon: '🧭',
+      data: { voyage: 26 },
+      desc: 'Somewhere in the third decade the navigator stopped correcting and started listening, and the ship arrived four years early.' },
+
+    // — ambient: the slow accumulation of a civilisation that is out there —
+    { id: 'centenary', trigger: 'ambient', w: 22, name: 'A hundred years down', icon: '🎂',
+      data: { settle: 26 },
+      desc: 'A colony passes a century. The people who wrote the founding survey have been dead for sixty years and every line of it is now wrong.' },
+    { id: 'archive', trigger: 'ambient', w: 20, name: 'The archives cross-reference', icon: '🗂️',
+      data: { survey: 10, settle: 10 }, research: 160,
+      desc: 'Two datasets nobody thought were related, taken ninety light-years and forty years apart, turn out to describe the same thing.' },
+    { id: 'salvor', trigger: 'ambient', w: 14, name: 'A derelict recovered', icon: '🛠️',
+      data: { voyage: 20 },
+      desc: 'One of ours, lost in the second century, found where nothing put it. The recorder still turned.' },
+  ];
+  SE.discoveryById = {};
+  for (const d of SE.DISCOVERIES) SE.discoveryById[d.id] = d;
 
   // ---------------------------------------------------------------
   // EVENTS

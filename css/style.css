@@ -430,6 +430,7 @@ button.mini {
   font-size: 8.5px; letter-spacing: 1.8px; text-transform: uppercase;
   color: var(--muted); white-space: nowrap;
 }
+#btn-research .rb-n { color: var(--accent); letter-spacing: 0; }
 #btn-research .rb-name {
   font-size: 12px; font-weight: 600; line-height: 1.3;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -448,6 +449,10 @@ button.mini {
 #btn-research.idle { animation: pulse-dim 1.8s ease-in-out infinite; }
 
 /* ---------- research archive (full-screen tech tree) ---------- */
+/* Two surfaces (js/ui.js): the GRID is navigation and carries tiles, the
+   RAIL on the right is the answer and carries everything a tile dropped.
+   The old screen put a full paragraph on all ~65 cards at once, of which six
+   were ever clickable — this splits "which one?" from "what is it?". */
 #tech-screen {
   position: fixed; top: 52px; left: 0; right: 0; bottom: 0;
   z-index: 20; display: none; flex-direction: column;
@@ -458,8 +463,8 @@ button.mini {
 #tech-screen.open { display: flex; }
 
 #ts-header {
-  display: flex; align-items: center; gap: 18px;
-  padding: 10px 18px;
+  display: flex; align-items: center; gap: 16px;
+  padding: 9px 16px;
   border-bottom: 1px solid var(--line-bright);
   box-shadow: inset 0 -14px 26px -20px rgba(111, 183, 255, 0.3);
   flex: none;
@@ -476,38 +481,109 @@ button.mini {
   display: inline-block; width: 1px; height: 12px;
   background: var(--line); margin: 0 10px; vertical-align: middle;
 }
-#ts-legend { display: flex; gap: 10px; font-size: 10px; color: var(--muted); white-space: nowrap; }
-.ts-key::before {
-  content: ''; display: inline-block; width: 8px; height: 8px;
-  border-radius: 2px; margin-right: 4px; border: 1px solid var(--line);
-}
-.ts-key.done::before { background: rgba(30, 77, 54, 0.9); border-color: #1e4d36; }
-.ts-key.active::before { background: var(--accent); }
-.ts-key.avail::before { background: rgba(20, 33, 60, 0.9); border-color: var(--line-bright); }
-.ts-key.locked::before { background: rgba(10, 14, 25, 0.9); }
 #ts-close {
   background: transparent; border: 1px solid var(--line); border-radius: 3px;
   color: var(--muted); font-size: 14px; padding: 3px 10px; cursor: pointer;
 }
 #ts-close:hover { color: var(--text); border-color: var(--bad); }
 
-#ts-body { flex: 1; overflow: auto; position: relative; }
-#ts-edges { position: absolute; top: 0; left: 0; pointer-events: none; }
-.ts-edge {
-  fill: none; stroke-width: 1.2;
-  stroke: rgba(130, 145, 179, 0.22);
+/* The view filter. "Available" is the default: at game start it turns 65
+   rendered paragraphs into six tiles you can actually act on. */
+#ts-views { display: flex; gap: 3px; flex: none; }
+.ts-view {
+  background: rgba(12, 18, 34, 0.7); border: 1px solid var(--line);
+  border-radius: 3px; color: var(--muted); cursor: pointer;
+  font-size: 10.5px; padding: 3px 8px; font-family: inherit;
+  white-space: nowrap;
 }
-.ts-edge.met { stroke: rgba(111, 183, 255, 0.38); }
+.ts-view:hover { color: var(--text); border-color: var(--line-bright); }
+.ts-view.on { color: var(--accent); border-color: var(--accent); background: rgba(20, 33, 60, 0.9); }
+
+/* Field-data gauges: evidence, as opposed to theory. They sit in the header
+   beside the research rate because they are the OTHER half of what a
+   programme is commissioned with (js/tech.js). */
+#ts-fields { display: flex; gap: 12px; white-space: nowrap; flex: none; }
+.ts-field {
+  display: flex; flex-direction: column; align-items: center; line-height: 1.15;
+  padding: 2px 8px; border: 1px solid var(--line); border-radius: 3px;
+  background: rgba(12, 18, 34, 0.7);
+}
+.ts-field-icon { font-size: 12px; }
+.ts-field-n { font-size: 12px; font-variant-numeric: tabular-nums; }
+.ts-field-r { font-size: 9px; }
+.ts-found-count { color: var(--amber); font-size: 10px; white-space: nowrap; flex: none; }
+
+/* Search. It reads the SAME rendered strings the cards show, so it is the
+   index of the Archive's own effects — "speed" is a real query. */
+#ts-search-box { position: relative; flex: none; }
+#ts-search {
+  background: rgba(8, 12, 24, 0.85); border: 1px solid var(--line);
+  border-radius: 3px; color: var(--text); font-family: inherit;
+  font-size: 10.5px; padding: 4px 22px 4px 8px; width: 190px;
+}
+#ts-search:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px rgba(111, 183, 255, 0.25); }
+#ts-search::placeholder { color: var(--muted); }
+#ts-search-x {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+  background: transparent; border: none; color: var(--muted);
+  cursor: pointer; font-size: 10px; padding: 2px 4px;
+}
+#ts-search-x:hover { color: var(--bad); }
+
+/* How many programmes can run at once, and what the split is costing. The
+   ×0.91 is shown in amber because breadth is a TAX, never a free upgrade. */
+.ts-slots {
+  display: inline-block; margin-left: 10px; padding: 1px 7px;
+  border: 1px solid var(--line); border-radius: 3px;
+  background: rgba(12, 18, 34, 0.7);
+  font-family: var(--mono); font-size: 11px; white-space: nowrap;
+}
+.ts-front {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  margin-right: 14px; white-space: nowrap;
+}
+
+/* THE ROAD — a standing commitment, so it lives under the header rather than
+   on whichever tile happens to be selected. */
+#ts-queue {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 5px 16px; flex: none;
+  border-bottom: 1px solid var(--line);
+  background: rgba(10, 15, 28, 0.6);
+}
+.ts-q-label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 1px; }
+.ts-q {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid var(--line); border-radius: 3px;
+  background: rgba(14, 22, 40, 0.8); padding: 2px 4px 2px 6px; font-size: 10.5px;
+}
+.ts-q-n { color: var(--muted); font-family: var(--mono); font-size: 9.5px; }
+.ts-q.stalled { border-color: var(--amber); color: var(--amber); }
+.ts-q-x, .ts-q-clear {
+  background: transparent; border: none; color: var(--muted);
+  cursor: pointer; font-size: 10px; padding: 0 3px; font-family: inherit;
+}
+.ts-q-x:hover, .ts-q-clear:hover { color: var(--bad); }
+.ts-q-clear { border: 1px solid var(--line); border-radius: 3px; padding: 2px 7px; }
+
+#ts-body { flex: 1; display: flex; min-height: 0; }
+#ts-scroll { flex: 1; overflow: auto; position: relative; min-width: 0; }
+#ts-edges { position: absolute; top: 0; left: 0; pointer-events: none; }
+.ts-edge { fill: none; stroke-width: 1.4; stroke: rgba(130, 145, 179, 0.45); }
+.ts-edge.met { stroke: rgba(111, 183, 255, 0.6); }
 .ts-edge.hi { stroke: var(--amber); stroke-width: 2; }
 
 #ts-grid {
   position: relative; z-index: 1;
   display: grid;
-  grid-template-columns: 40px repeat(6, minmax(200px, 1fr));
-  gap: 26px 14px;
-  padding: 14px 18px 24px;
-  min-width: 1300px;
+  gap: 22px 12px;
+  padding: 14px 16px 24px;
+  align-items: start;
 }
+/* One cell per (branch, tier). Tiles stack INSIDE it — which is what lets a
+   branch carry a spine node plus its side techs without the tier rows
+   falling out of alignment across the columns. */
+.ts-cell { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ts-branch-head {
   display: flex; flex-direction: column; gap: 2px;
   padding-bottom: 6px; border-bottom: 1px solid var(--line);
@@ -517,42 +593,204 @@ button.mini {
   text-transform: uppercase; letter-spacing: 1.5px;
 }
 .ts-branch-blurb { font-size: 10px; color: var(--muted); line-height: 1.3; }
-.ts-tier-label {
-  display: flex; align-items: center; justify-content: center;
-}
+.ts-tier-label { display: flex; align-items: center; justify-content: center; }
 .ts-tier-label span {
-  font-family: var(--mono); font-size: 14px; color: var(--muted);
-  opacity: 0.7;
+  font-family: var(--mono); font-size: 14px; color: var(--muted); opacity: 0.7;
+}
+.ts-empty {
+  position: absolute; top: 40%; left: 0; right: 0; z-index: 2;
+  text-align: center; color: var(--muted); font-size: 12px; padding: 0 40px;
 }
 
-.ts-card {
+/* ---- the tile: name, at most two effect chips, state. No prose. ---- */
+.ts-tile {
   background: linear-gradient(180deg, rgba(15, 23, 43, 0.95), rgba(10, 16, 30, 0.95));
   border: 1px solid var(--line); border-radius: 4px;
-  padding: 8px 10px; font-size: 11.5px; line-height: 1.35;
-  display: flex; flex-direction: column; gap: 5px;
+  padding: 6px 8px; font-size: 11px; line-height: 1.3;
+  display: flex; flex-direction: column; gap: 4px;
+  cursor: pointer;
   transition: border-color 0.12s, box-shadow 0.12s;
 }
-.ts-card-name { font-size: 12.5px; font-weight: 600; }
-.ts-desc { color: var(--muted); font-size: 11px; }
-.ts-unlocks { color: var(--accent); font-size: 10.5px; }
-.ts-reqs { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 10px; }
-.ts-req.met { color: var(--good); opacity: 0.8; }
-.ts-req.unmet { color: var(--muted); }
-.ts-req.cross { text-decoration: underline dotted; text-underline-offset: 2px; }
-.ts-state { margin-top: auto; font-size: 10.5px; padding-top: 2px; }
-.ts-state .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-
-.ts-card.done { border-color: #1e4d36; background: linear-gradient(180deg, rgba(14, 34, 24, 0.9), rgba(9, 22, 16, 0.9)); }
-.ts-card.done .ts-state { color: var(--good); }
-.ts-card.avail { cursor: pointer; border-color: var(--line-bright); }
-.ts-card.avail:hover { border-color: var(--accent); box-shadow: var(--glow); }
-.ts-card.avail .ts-state { color: var(--accent); }
-.ts-card.active {
-  border-color: var(--accent); cursor: default;
-  animation: research-pulse 2.2s ease-in-out infinite;
+.ts-tile:hover { border-color: var(--line-bright); }
+.ts-tile.sel {
+  border-color: var(--accent); box-shadow: var(--glow);
+  background: linear-gradient(180deg, rgba(22, 38, 68, 0.95), rgba(13, 22, 42, 0.95));
 }
-.ts-card.locked { opacity: 0.45; }
-.ts-card.locked .ts-state { color: var(--muted); }
+.ts-tile-head { display: flex; align-items: baseline; gap: 5px; justify-content: space-between; }
+.ts-tile-name { font-size: 12px; font-weight: 600; }
+.ts-tile.side .ts-tile-name { font-size: 11.5px; font-weight: 500; }
+.ts-tile.side { border-style: dashed; }
+.ts-tile-state {
+  margin-top: auto; font-size: 10px; color: var(--muted);
+  display: flex; align-items: center; gap: 5px;
+}
+.ts-tile-state .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.ts-tile-state .bar {
+  flex: 1; height: 4px; background: rgba(255, 255, 255, 0.08);
+  border-radius: 2px; overflow: hidden; display: block;
+}
+.ts-tile-state .bar-fill { display: block; height: 100%; background: var(--accent); }
+
+.ts-chips { display: flex; flex-wrap: wrap; gap: 3px; }
+.ts-chip {
+  font-size: 9.5px; padding: 1px 5px; border-radius: 2px; line-height: 1.4;
+  border: 1px solid var(--line); color: var(--muted);
+  background: rgba(255, 255, 255, 0.025);
+  white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+.ts-chip.fx { color: #b9c6de; }
+.ts-chip.unlock { color: var(--accent); border-color: rgba(111, 183, 255, 0.3); }
+.ts-chip.more { opacity: 0.6; font-style: italic; }
+
+.ts-tile.done { border-color: #1e4d36; background: linear-gradient(180deg, rgba(14, 34, 24, 0.9), rgba(9, 22, 16, 0.9)); }
+.ts-tile.done .ts-tile-state { color: var(--good); }
+.ts-tile.avail { border-color: var(--line-bright); }
+.ts-tile.avail .ts-tile-state { color: var(--accent); }
+.ts-tile.active { border-color: var(--accent); animation: research-pulse 2.2s ease-in-out infinite; }
+.ts-tile.locked { opacity: 0.5; }
+/* Already on the road. Deliberately its own colour rather than "avail": the
+   thing the player needs to see is that it is spoken for. */
+.ts-tile.queued { border-color: #4a3f7a; border-style: dashed; }
+.ts-tile.queued .ts-tile-state { color: #9d8fd6; }
+/* Prerequisites are met and the EVIDENCE is not. This is the state the whole
+   phase exists to create, so it gets its own colour — not "locked", which
+   would read as "come back when you are richer". */
+.ts-tile.needdata { border-color: #6a5320; }
+.ts-tile.needdata .ts-tile-state { color: var(--amber); }
+/* A road the Assembly can no longer take. */
+.ts-tile.lost { opacity: 0.35; border-style: dotted; }
+.ts-tile.lost .ts-tile-name { text-decoration: line-through; }
+.ts-tile.found { border-color: var(--amber); }
+.ts-tag { font-size: 9px; color: var(--muted); flex: none; }
+.ts-tag.found { color: var(--amber); }
+.ts-tag.fork { color: var(--amber); }
+
+/* ---- the rail: everything the tile dropped ---- */
+#ts-detail {
+  width: 350px; flex: none; overflow-y: auto;
+  border-left: 1px solid var(--line-bright);
+  background: rgba(8, 12, 22, 0.75);
+  padding: 14px 14px 28px;
+}
+.ts-detail-empty { color: var(--muted); font-size: 11.5px; text-align: center; padding-top: 60px; line-height: 1.5; }
+.ts-detail-empty-icon { font-size: 30px; opacity: 0.35; margin-bottom: 10px; }
+.ts-detail-in { display: flex; flex-direction: column; gap: 12px; }
+.ts-detail-head { display: flex; flex-direction: column; gap: 2px; }
+.ts-detail-br { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1.2px; }
+.ts-detail-name { font-size: 16px; font-weight: 600; line-height: 1.2; }
+.ts-detail-kind { font-size: 10px; color: var(--muted); font-style: italic; }
+.ts-detail-desc {
+  font-size: 11.5px; line-height: 1.5; color: #aeb9cd;
+  border-left: 2px solid var(--line); padding-left: 9px;
+}
+.ts-sec-h {
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: 1.4px;
+  color: var(--muted); border-bottom: 1px solid var(--line);
+  padding-bottom: 3px; margin-bottom: -4px;
+}
+
+/* Every effect carries its AGGREGATION. "adds — never replaced" is the whole
+   reason to buy a 70-point tier-1 side tech at tier 5, and before this the
+   player could only learn it from prose on three cards out of seventy. */
+.ts-fx-list { display: flex; flex-direction: column; gap: 7px; }
+.ts-fx { display: flex; gap: 7px; align-items: flex-start; font-size: 11.5px; }
+.ts-fx-icon { flex: none; width: 15px; text-align: center; }
+.ts-fx-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ts-fx-agg { font-size: 9.5px; color: var(--muted); font-style: italic; }
+.ts-fx-agg.sum, .ts-fx-agg.mult { color: #7fc9a0; font-style: normal; }
+
+/* A part is no longer a bare NAME. Slot, footprint, cost and what it does —
+   all of it generated from the part's own data (SE.modFxLabel, ship.js). */
+.ts-unlock-list { display: flex; flex-direction: column; gap: 5px; }
+.ts-unlock {
+  border: 1px solid var(--line); border-left: 2px solid var(--accent-dim);
+  border-radius: 3px; padding: 5px 7px;
+  background: rgba(255, 255, 255, 0.022);
+}
+.ts-unlock.site, .ts-unlock.station { border-left-color: var(--amber); }
+.ts-unlock-head { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; font-size: 11.5px; }
+.ts-unlock-icon { flex: none; }
+.ts-unlock-meta { font-size: 9.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ts-unlock-fx { font-size: 10.5px; color: #9fb4d0; margin-top: 2px; line-height: 1.35; }
+
+.ts-reqs { display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
+.ts-req.met { color: var(--good); opacity: 0.85; }
+.ts-req.unmet { color: var(--muted); }
+
+.ts-datas { display: flex; flex-wrap: wrap; gap: 4px; }
+.ts-data {
+  font-size: 10px; padding: 1px 5px; border-radius: 2px;
+  border: 1px solid var(--line); font-variant-numeric: tabular-nums;
+}
+.ts-data.have { color: var(--good); border-color: #1e4d36; }
+.ts-data.paid { color: var(--muted); border-color: var(--line); }
+.ts-data.short { color: var(--amber); border-color: #6a5320; }
+.ts-gap { opacity: 0.8; }
+.ts-data-eta { font-size: 9.5px; color: var(--muted); font-style: italic; margin-top: 3px; }
+
+.ts-doctrine {
+  font-size: 10.5px; padding: 6px 8px; border-radius: 2px; line-height: 1.4;
+  border-left: 2px solid var(--amber); background: rgba(255, 180, 80, 0.07);
+}
+.ts-doctrine.open { color: var(--amber); }
+.ts-doctrine.taken { color: var(--good); border-left-color: var(--good); background: rgba(80, 255, 160, 0.06); }
+.ts-doctrine.lost { color: var(--bad); border-left-color: var(--bad); background: rgba(255, 100, 100, 0.06); }
+
+/* Committing lives HERE, never on a tile — so the grid stays navigation and
+   an irreversible doctrine can never be one stray click away. */
+.ts-detail-action { margin-top: 4px; }
+.ts-begin { width: 100%; padding: 8px; font-size: 12px; cursor: pointer; }
+.ts-action { font-size: 11px; padding: 6px 0; }
+.ts-action.done { color: var(--good); }
+.ts-action.lost { color: var(--bad); }
+.ts-action.needdata { color: var(--amber); line-height: 1.4; }
+.ts-action.locked { color: var(--muted); }
+.ts-action .bar {
+  height: 5px; background: rgba(255, 255, 255, 0.08);
+  border-radius: 2px; overflow: hidden; margin-bottom: 4px;
+}
+.ts-action .bar-fill { height: 100%; background: var(--accent); }
+.ts-action.queued { color: #9d8fd6; }
+.ts-action .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.ts-aside {
+  width: 100%; margin-top: 5px; padding: 5px; font-size: 10.5px;
+  background: rgba(12, 18, 34, 0.7); border: 1px solid var(--line);
+  border-radius: 3px; color: var(--muted); cursor: pointer; font-family: inherit;
+}
+.ts-aside:hover { color: var(--text); border-color: var(--line-bright); }
+
+/* THE ROAD. The prerequisite chain was always readable and never actionable;
+   this is the button that makes it a plan instead of a reminder. */
+.ts-road { font-size: 11px; color: var(--bad); margin-top: 8px; line-height: 1.4; }
+.ts-road-btn {
+  width: 100%; margin-top: 8px; padding: 7px; font-size: 11px;
+  background: rgba(30, 24, 56, 0.8); border: 1px solid #4a3f7a;
+  border-radius: 3px; color: #b9aef0; cursor: pointer; font-family: inherit;
+}
+.ts-road-btn:hover { border-color: #7a6ad0; color: #d8d0ff; }
+.ts-road-list {
+  display: flex; flex-wrap: wrap; gap: 3px 5px; margin-top: 6px;
+  font-size: 10px; color: var(--muted);
+}
+.ts-road-step { white-space: nowrap; }
+.ts-road-step.fork { color: var(--amber); }
+.ts-road-note { font-size: 10px; color: var(--amber); margin-top: 6px; line-height: 1.4; }
+
+/* The rail is the point of the screen, so the header sheds first and the
+   rail narrows before it is ever dropped. */
+@media (max-width: 1320px) {
+  #ts-header { gap: 10px; }
+  .ts-branch-blurb { display: none; }
+  #ts-detail { width: 300px; }
+  #ts-search { width: 130px; }
+}
+@media (max-width: 1060px) {
+  #ts-header { flex-wrap: wrap; gap: 8px 12px; }
+  /* The programmes under way wrap onto their own row rather than squeezing
+     the search box and the view filter out of reach. */
+  #ts-stats { flex-basis: 100%; order: 3; }
+  #ts-search { width: 150px; }
+}
 @keyframes research-pulse {
   0%, 100% { box-shadow: 0 0 4px rgba(111, 183, 255, 0.25); }
   50% { box-shadow: 0 0 12px rgba(111, 183, 255, 0.55); }
